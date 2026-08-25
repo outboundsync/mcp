@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "outboundsync": {
+      "url": "https://mcp.outboundsync.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${OUTBOUNDSYNC_API_KEY}"
+      }
+    }
+  }
+}

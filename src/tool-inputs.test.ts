@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { z } from "zod";
+import { allTools } from "./tools/index.js";
+
+function inputFor(name: string) {
+  const tool = allTools.find((t) => t.name === name);
+  assert.ok(tool, `no tool named ${name}`);
+  return tool.inputSchema;
+}
+
+const FROM = "2026-08-01T00:00:00Z";
+const TO = "2026-08-08T00:00:00Z";
+
+describe("tool catalog", () => {
+  it("has unique names and a required arg for every path placeholder", () => {
+    const names = allTools.map((t) => t.name);
+    assert.equal(new Set(names).size, names.length);
+
+    for (const tool of allTools) {
+      const shape = tool.inputSchema.shape as unknown as Record<string, z.ZodType>;
+      for (const [, placeholder] of tool.path.matchAll(/\{([A-Za-z][A-Za-z0-9]*)\}/g)) {
+        const field = shape[placeholder];
+        assert.ok(field, `${tool.name}: path needs "${placeholder}" but the schema has no such field`);
+        assert.equal(
+          field.safeParse(undefined).success,
+          false,
+          `${tool.name}: path parameter "${placeholder}" must be required`,
+        );
+      }
+    }
+  });
+});
+
+describe("date ranges", () => {
+  it("rejects values that are not ISO-8601 timestamps", () => {
+    const schema = inputFor("list_syncs");
+    for (const from of ["last tuesday", "2026-08-01", "now", ""]) {
+      assert.equal(schema.safeParse({ from, to: TO }).success, false, `should reject ${from}`);
+    }
+  });
+
+  it("accepts a real ISO-8601 range", () => {
+    assert.equal(inputFor("list_syncs").safeParse({ from: FROM, to: TO }).success, true);
+  });
+
+  it("caps page size at 500 on every paginated tool", () => {
+    for (const name of ["list_syncs", "list_requests", "list_events", "list_webhook_deliveries"]) {
+      const args =
+        name === "list_events"
+          ? { limit: 999_999 }
+          : name === "list_webhook_deliveries"
+            ? { id: "oswhk_x", limit: 999_999 }
+            : { from: FROM, to: TO, limit: 999_999 };
+      assert.equal(inputFor(name).safeParse(args).success, false, `${name} must cap limit`);
+    }
+  });
+});
+
+describe("metrics tools", () => {
+  // These endpoints return aggregate counts; the API accepts only a date range.
+  it("do not accept paging or status filters", () => {
+    for (const name of ["get_requests_metrics", "get_syncs_metrics"]) {
+      const shape = Object.keys(inputFor(name).shape);
+      assert.ok(!shape.includes("cursor"), `${name} should not offer cursor`);
+      assert.ok(!shape.includes("limit"), `${name} should not offer limit`);
+    }
+    const deliveries = Object.keys(inputFor("get_destination_delivery_metrics").shape);
+    assert.deepEqual(deliveries.sort(), ["from", "id", "to"]);
+    assert.ok(!Object.keys(inputFor("get_syncs_metrics").shape).includes("status"));
+  });
+
+  it("still accept the documented filters", () => {
+    assert.equal(
+      inputFor("get_syncs_metrics").safeParse({ from: FROM, to: TO, connectionId: 1 }).success,
+      true,
+    );
+  });
+});
+
+describe("get_contact_outreach", () => {
+  const schema = inputFor("get_contact_outreach");
+
+  it("rejects an empty argument object", () => {
+    assert.equal(schema.safeParse({}).success, false);
+    assert.equal(schema.safeParse({ profileUrl: [] }).success, false);
+  });
+
+  it("accepts either identifier", () => {
+    assert.equal(schema.safeParse({ email: "jane@acme.com" }).success, true);
+    assert.equal(schema.safeParse({ profileUrl: "https://linkedin.com/in/jane" }).success, true);
+  });
+
+  it("rejects a malformed email", () => {
+    assert.equal(schema.safeParse({ email: "not-an-email" }).success, false);
+  });
+});
+
+describe("webhook endpoints", () => {
+  // Platform events carry lead PII — never deliver them over plaintext.
+  it("reject non-HTTPS URLs", () => {
+    assert.equal(inputFor("create_webhook").safeParse({ url: "http://x.example/h" }).success, false);
+    assert.equal(
+      inputFor("update_webhook").safeParse({ id: "oswhk_x", url: "http://x.example/h" }).success,
+      false,
+    );
+  });
+
+  it("accept HTTPS URLs", () => {
+    assert.equal(inputFor("create_webhook").safeParse({ url: "https://x.example/h" }).success, true);
+  });
+});

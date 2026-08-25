@@ -1,0 +1,53 @@
+# OutboundSync MCP — agent guide
+
+**Deferred (do not implement):** GTM MCP patterns from Databar and ZoomInfo — workflow tools, spend guardrails, Agent Skills, context agents, OAuth. Revisit when more *create/provision* API endpoints exist (e.g. `POST /sources`). See [docs/FUTURE-gtm-mcp-patterns.md](docs/FUTURE-gtm-mcp-patterns.md).
+
+OutboundSync syncs outbound sequencer events (Smartlead, Instantly, etc.) to a CRM (HubSpot, Salesforce). This MCP server wraps **every live OutboundSync API v1 resource route** (OpenAPI discovery documents are omitted). Writes require a key with the `write` scope.
+
+## Recommended call order
+
+1. **`get_me`** — always call first. Confirms the API key works, shows its scope (account-wide vs single-connection, `read` vs `write`), and lists accessible CRM connections.
+2. **`get_account_status`** — answers "is sync working right now?". Interpret it in three layers:
+   - `blockers[]` — hard failures; sync cannot work until resolved. These gate the top-level `ready` flag. Codes: `crm_disconnected`, `sync_not_enabled`, `no_sources`.
+   - `warnings[]` — optional gaps or non-fatal issues; never gate `ready`. Codes: `destinations_not_configured`, `blocklists_not_configured`, `blocklists_error`.
+   - `connections[].*.status` — per-component detail (`ready` / `not_configured` / `disconnected` / `disabled` / `error`). `disabled` means the plan doesn't include the feature — do not suggest fixing it.
+   - Every blocker and warning carries `message`, `remediation` (with dashboard deep links), and `docUrl` — relay these to the user rather than inventing steps.
+3. **`list_sources`** — the answer to "what URL do I paste into Smartlead/Instantly?" is `sources[].url`. Call this proactively for any paste-URL question, not only when a `no_sources` blocker fires.
+4. **`list_connections`** — CRM OAuth status and plan capability flags.
+
+Then pick by job:
+
+| Job | Tools |
+|---|---|
+| Prior outreach on a lead | `get_contact_outreach` (`email` and/or `profileUrl`) |
+| Did events arrive / did CRM writes fail? | `list_requests`, `list_syncs`, `get_account_metrics` (require `from`+`to` as full ISO-8601 timestamps, max 31 days) |
+| Additional endpoints | `list_destinations`, `list_deliveries`, `list_reply_relays` |
+| Blocklists | `list_blocklists`; `pause_blocklist` / `resync_blocklist` (`write`) |
+| Platform webhooks | `list_webhooks`, `list_events` (account-scoped key); CRUD/test/rotate/replay (`write`) |
+| Repair | `retry_sync`, `replay_destination_delivery`, `replay_webhook_delivery` (`write`) — confirm with the user first |
+
+Do not invent tools for `POST /sources`, connection test, or destination create — those API endpoints are not live.
+
+## Error handling
+
+Errors come back as `isError: true` with a JSON body:
+
+| `code` | Meaning | What to do |
+|---|---|---|
+| `auth_required` | No API key on the request | Ask the user to configure `Authorization: Bearer osapi_...` |
+| `unauthorized` | Key invalid or revoked | Point to the dashboard to verify/rotate the key |
+| `forbidden` | Key valid but API access not enabled, missing `write` scope, or webhook routes need an account-scoped key | Relay the upstream `message`; do not guess |
+| `rate_limited` | Upstream rate limit; includes `retryAfterSeconds` | Wait that long before retrying — do not hammer |
+| `upstream_error` | OutboundSync API 4xx/5xx (including 409 on blocklist resync) | Relay `message`; retry 5xx later |
+
+## Notes
+
+- Data is point-in-time and DB-derived; `checkedAt` on account status tells you when.
+- Connection-scoped keys see exactly one connection everywhere; that's expected, not an error. They cannot manage platform webhooks.
+- `sources[].url` values contain webhook ingress codes — treat them as secrets, don't echo them into logs or public places unnecessarily.
+- Observability lists are newest-first cursor pages (`data`, `hasMore`, `nextCursor`). Paginate until `hasMore` is false when the user needs a complete window; `limit` caps at 500.
+- `from` / `to` must be full ISO-8601 timestamps (`2026-08-01T00:00:00Z`), not bare dates or relative phrases. Resolve the user's "last 7 days" into concrete timestamps yourself.
+- The `*_metrics` tools return aggregate counts for a date range. They take no `cursor`, `limit`, or `status` — use the matching `list_*` tool when you need records.
+- `get_contact_outreach` requires at least one of `email` or `profileUrl`.
+- Platform webhook URLs must be `https://` — events carry lead data.
+- Response fields are documented but not guaranteed: the API may add fields, and a field shown as non-null may be absent. Read defensively rather than assuming every key is present.

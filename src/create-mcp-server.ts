@@ -1,0 +1,126 @@
+import { McpServer } from "@modelcontextprotocol/server";
+import { resolveApiKey } from "./auth.js";
+import type { HttpMethod } from "./build-request.js";
+import { isEmptyRecord, substitutePath } from "./build-request.js";
+import { OutboundSyncApiError } from "./errors.js";
+import { errorResult, successResult } from "./format-tool-result.js";
+import { apiRequest, VERSION } from "./outboundsync-client.js";
+import { permissiveOutput } from "./types/permissive.js";
+import { allTools } from "./tools/index.js";
+
+const INSTRUCTIONS = `OutboundSync syncs outbound sequencer events (Smartlead, Instantly, etc.) to your CRM.
+
+Always call get_me first (auth, key scope, connections). Then:
+- Readiness / paste URLs: get_account_status, list_connections, list_sources
+- Prior outreach on a lead: get_contact_outreach (email and/or LinkedIn/X URL)
+- Volume and debugging: get_account_metrics, list_requests, list_syncs, list_deliveries, list_destinations, list_blocklists, list_reply_relays
+- Platform webhooks (account-scoped key): list_webhooks, list_events
+- Writes (retry sync, replay delivery, pause/resync blocklist, webhook CRUD) require a key with the write scope. Confirm with the user before mutating.
+
+Date ranges (from/to) must be full ISO-8601 timestamps such as 2026-08-01T00:00:00Z, max 31 days apart — resolve phrases like "last week" into concrete timestamps yourself. The *_metrics tools return aggregate counts only and take no cursor/limit/status.
+
+Do not invent write operations that have no tool (creating sources, destination bindings, or connections). Those API endpoints are not live yet.
+
+Example prompts:
+- "Is my OutboundSync pipeline ready to sync?"
+- "What webhook URL should I paste into Smartlead?"
+- "Has anyone emailed jane@acme.com before?"
+- "Show CRM sync failures in the last 7 days and retry the latest one if I confirm."`;
+
+/** Static tool catalog — clients may cache tools/list across reconnects. */
+const TOOLS_LIST_TTL_MS = 5 * 60 * 1000;
+
+const AUTH_REQUIRED = new OutboundSyncApiError(
+  "auth_required",
+  "No OutboundSync API key provided.",
+  undefined,
+  undefined,
+  'Send an "Authorization: Bearer osapi_..." header with the MCP request.',
+);
+
+function annotationsFor(method: HttpMethod): {
+  readOnlyHint: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+} {
+  switch (method) {
+    case "GET":
+      return { readOnlyHint: true, idempotentHint: true };
+    case "POST":
+      return { readOnlyHint: false, idempotentHint: false };
+    case "PATCH":
+      return { readOnlyHint: false, idempotentHint: true };
+    case "DELETE":
+      return { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
+    default: {
+      const _exhaustive: never = method;
+      return _exhaustive;
+    }
+  }
+}
+
+function queryOrBody(
+  method: HttpMethod,
+  rest: Record<string, unknown>,
+): { query?: Record<string, unknown>; body?: Record<string, unknown> } {
+  switch (method) {
+    case "GET":
+    case "DELETE":
+      return isEmptyRecord(rest) ? {} : { query: rest };
+    case "POST":
+    case "PATCH":
+      return isEmptyRecord(rest) ? {} : { body: rest };
+    default: {
+      const _exhaustive: never = method;
+      return _exhaustive;
+    }
+  }
+}
+
+// Called once per HTTP request — never share an instance across requests.
+export function createMcpServer(): McpServer {
+  const server = new McpServer(
+    { name: "outboundsync", version: VERSION },
+    {
+      instructions: INSTRUCTIONS,
+      cacheHints: {
+        "tools/list": { ttlMs: TOOLS_LIST_TTL_MS, cacheScope: "private" },
+        "server/discover": { ttlMs: TOOLS_LIST_TTL_MS, cacheScope: "private" },
+      },
+    },
+  );
+
+  for (const tool of allTools) {
+    server.registerTool(
+      tool.name,
+      {
+        title: tool.title,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        // Loosened at registration so upstream drift degrades to pass-through
+        // instead of the SDK discarding the payload. See types/permissive.ts.
+        outputSchema: permissiveOutput(tool.outputSchema),
+        annotations: annotationsFor(tool.method),
+      },
+      async (args, ctx) => {
+        const apiKey = resolveApiKey(ctx);
+        if (!apiKey) return errorResult(AUTH_REQUIRED);
+        try {
+          const { path, rest } = substitutePath(tool.path, args as Record<string, unknown>);
+          return successResult(
+            await apiRequest({
+              method: tool.method,
+              path,
+              apiKey,
+              ...queryOrBody(tool.method, rest),
+            }),
+          );
+        } catch (err) {
+          return errorResult(err);
+        }
+      },
+    );
+  }
+
+  return server;
+}

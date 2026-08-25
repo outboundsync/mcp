@@ -1,0 +1,117 @@
+# MCP discovery listing kit
+
+Paste-ready copy and post-deploy checklist for directory listings.
+**Do not submit until** `https://mcp.outboundsync.com/health` returns ok and a smoke `get_me` succeeds with a real key.
+
+Claude Connectors and OpenAI Plugins are **out of scope** until OAuth exists.
+
+## Shared listing copy
+
+| Field | Value |
+|---|---|
+| **Name** | OutboundSync |
+| **Tagline** (≤55 chars) | Sync outbound sequencers to HubSpot & Salesforce |
+| **Short description** (≤100 chars) | OutboundSync API v1 tools: status, outreach, observability, and writes. |
+| **Long description** | OutboundSync MCP wraps the live OutboundSync API v1: pipeline readiness, sequencer paste URLs, prior-outreach lookup, observability (requests/syncs/deliveries), blocklists, and platform webhooks. Write tools (retry, replay, pause/resync, webhook CRUD) require a dashboard API key with the write scope (`Authorization: Bearer osapi_...`). |
+| **MCP URL** | `https://mcp.outboundsync.com/mcp` |
+| **Transport** | Streamable HTTP |
+| **Auth** | Bearer API key (`osapi_...`) via `Authorization` header |
+| **Categories** | CRM, Sales, Productivity, Developer tools |
+| **Homepage** | https://outboundsync.com |
+| **Documentation** | https://outboundsync.com/docs/api/v1/ (customer MCP setup guide: publish with customer-docs todo) |
+| **Privacy policy** | https://outboundsync.com/privacy-policy/ |
+| **Support** | support@outboundsync.com |
+| **Registry name** | `com.outboundsync/mcp` |
+| **Version** | Match [`package.json`](../package.json) / [`server.json`](../server.json) |
+
+### Tools (for forms that ask)
+
+See [README.md](../README.md) for the full tool list (35 tools covering live API v1). Not all tools are zero-argument. Writes require a `write`-scoped key.
+
+---
+
+## D1 — Official MCP Registry
+
+Prerequisite: production URL live.
+
+1. Confirm schema date still matches [`server.json`](../server.json) `$schema` (or update to the live dated URL under https://static.modelcontextprotocol.io/schemas/).
+2. Install publisher: `brew install mcp-publisher` (or binary from https://github.com/modelcontextprotocol/registry/releases).
+3. DNS auth (one-time for `com.outboundsync/*`):
+
+```bash
+mcp-publisher login dns --domain outboundsync.com
+# Follow prompts: add the TXT record on outboundsync.com, then continue
+```
+
+4. Publish from repo root:
+
+```bash
+mcp-publisher publish
+```
+
+5. Verify:
+
+```bash
+curl "https://registry.modelcontextprotocol.io/v0.1/servers?search=com.outboundsync/mcp"
+```
+
+Artifacts: [`server.json`](../server.json) (already in repo). No npm package required — this server is remote-only.
+
+---
+
+## D2 — Aggregator directories
+
+Use the shared copy table above. Submit only after D1 (or at least after the production URL is live).
+
+### PulseMCP
+
+- Form: https://www.pulsemcp.com/submit
+- Paste name, description, MCP URL, homepage, docs.
+
+### Glama
+
+- Add/claim connector: https://glama.ai/mcp/servers → Add MCP Server / Connector
+- Ownership claim uses [`glama.json`](../glama.json) (`maintainers` must include your GitHub username). Update that array if `harriskenny` is wrong, then re-run claim.
+- Prefer claiming an auto-crawled listing over creating a duplicate.
+
+### mcpservers.org (or mcp.so)
+
+- Submit via site form (nav “Submit”).
+- Fields: name, description, connection URL `https://mcp.outboundsync.com/mcp`, category, logo if requested.
+
+### Smithery
+
+- https://smithery.ai/new — paste remote HTTPS URL.
+- Declare auth: bearer / API key (`Authorization: Bearer osapi_...`).
+- If tool auto-scan fails without a key, optionally serve `/.well-known/mcp/server-card.json` from `mcp.outboundsync.com` (server-info + tool summary) — not required for a basic listing.
+
+### GitHub topics (when repo is public)
+
+`mcp-server`, `mcp`, `model-context-protocol`
+
+---
+
+## D3 — Cursor plugin listing
+
+Artifacts already in repo:
+
+- [`.cursor-plugin/plugin.json`](../.cursor-plugin/plugin.json)
+- [`mcp.json`](../mcp.json) — uses plugin variable `${OUTBOUNDSYNC_API_KEY}` (set in Cursor dashboard under Plugins → Configure)
+
+Submit once production URL is stable (not staging):
+
+1. https://cursor.directory/plugins/new — paste public GitHub repo URL
+2. and/or https://cursor.com/marketplace/publish
+
+Checklist: valid `plugin.json` `name`, description, `variables` schema matches `${OUTBOUNDSYNC_API_KEY}` in `mcp.json`.
+
+---
+
+## Explicitly deferred (needs OAuth)
+
+| Shelf | Why deferred |
+|---|---|
+| Claude Connectors Directory / platform.claude.com | Authenticated connectors require OAuth 2.0; static bearer is private-deploy only |
+| OpenAI Plugins (platform.openai.com/plugins) | Public plugins expect OAuth 2.1 + domain verification + review demo account |
+
+Revisit after MCP OAuth ships. Tool annotations (`title`, `readOnlyHint`) are already in place.

@@ -1,0 +1,139 @@
+# OutboundSync MCP
+
+Remote [MCP](https://modelcontextprotocol.io) server for [OutboundSync](https://outboundsync.com) — tools over the live OutboundSync API v1, built with the [MCP TypeScript SDK v2](https://github.com/modelcontextprotocol/typescript-sdk) (`@modelcontextprotocol/server`).
+
+**Endpoint:** `https://mcp.outboundsync.com/mcp` (streamable HTTP)
+
+**Protocol:** Serves [MCP `2026-07-28`](https://modelcontextprotocol.io/specification/2026-07-28) and legacy 2025-era clients from the same URL (`createMcpHandler` dual-era / `legacy: 'stateless'`).
+
+## Tools
+
+Every live `/api/v1` resource route is a tool. `GET /openapi.json` and `GET /openapi.yaml` are omitted (auth-free spec documents, not account resources).
+
+Writes (`retry_sync`, destination/webhook replay, blocklist pause/resync, webhook create/update/delete/rotate/test) require a key with the `write` scope. Confirm with the user before calling them.
+
+| Tool | API | Use it for |
+|---|---|---|
+| `get_me` | `GET /me` | Auth check, key scope, accessible connections. Call first. |
+| `get_account_status` | `GET /account/status` | "Is sync working?" — blockers, warnings, per-connection readiness |
+| `get_account_metrics` | `GET /account/metrics` | Volume rollup (`from`+`to`) |
+| `list_connections` | `GET /connections` | CRM connection status and plan capabilities |
+| `list_sources` | `GET /sources` | Sequencer paste URLs, config, destinations, reply relay |
+| `get_contact_outreach` | `GET /contacts/outreach` | Prior outreach by email and/or LinkedIn/X URL |
+| `list_requests` / `get_requests_metrics` / `list_source_requests` | `GET /requests*` | Inbound receipts |
+| `list_syncs` / `get_sync` / `get_syncs_metrics` / `list_source_syncs` | `GET /syncs*` | CRM sync attempts |
+| `retry_sync` | `POST /syncs/:id/retry` | Re-queue a failed CRM sync (`write`) |
+| `list_destinations` / `get_destination` | `GET /destinations*` | Forwarding URLs |
+| `list_destination_deliveries` / `get_destination_delivery_metrics` / `list_deliveries` | `GET .../deliveries*` | Forwarding delivery log |
+| `replay_destination_delivery` | `POST .../deliveries/:id/replay` | Re-send a forwarding delivery (`write`) |
+| `list_reply_relays` | `GET /destinations/reply-relays` | Reply-CC catalog |
+| `list_blocklists` | `GET /blocklists` | Blocklist configs |
+| `pause_blocklist` / `resync_blocklist` | `POST /blocklists/:id/*` | Pause or full CRM reload (`write`) |
+| `list_webhooks` / `get_webhook` / `create_webhook` / `update_webhook` / `delete_webhook` | `/webhooks` | Platform webhook endpoints (account-scoped key) |
+| `rotate_webhook_secret` / `test_webhook` / `list_webhook_deliveries` / `replay_webhook_delivery` | `/webhooks/:id/*` | Secrets, ping, deliveries (`write` where noted) |
+| `list_events` / `get_event` | `GET /events*` | Platform event log |
+
+Tool order is fixed for stable client/LLM prompt caches. Read tools set `readOnlyHint: true`. Observability list tools require `from` and `to` — full ISO-8601 timestamps (`2026-08-01T00:00:00Z`), max 31 days apart — and page at most 500 records per call. The three `*_metrics` tools return aggregate counts and accept a date range only, no paging.
+
+## Authentication
+
+The server is a thin auth-forwarding proxy: your `Authorization: Bearer osapi_<key>` header is passed through to the OutboundSync API, which validates it. Requests without a token get HTTP 401 with `WWW-Authenticate: Bearer realm="OutboundSync API"`.
+
+Modern (`2026-07-28`) clients probe `server/discover` first — send the same Bearer header on that request. A 401 on discover is **not** treated as "legacy server"; credentials must be present on every call.
+
+### Client compatibility
+
+| Client | Header auth | Notes |
+|---|---|---|
+| **Cursor** | ✅ | `headers` in `mcp.json` with `${env:OUTBOUNDSYNC_API_KEY}` — see [examples/mcp.json](examples/mcp.json) |
+| **Claude Code** | ✅ | `claude mcp add --transport http` with `--header` — see [examples/claude-code.sh](examples/claude-code.sh) |
+| **MCP Inspector / direct HTTP** | ✅ | Send the header directly |
+| **claude.ai / Claude Desktop remote connectors** | ❌ | These expect OAuth or no auth. Not supported yet; OAuth is planned. |
+
+### Security notes
+
+- Configure keys via environment variables (`${env:...}` interpolation), not inline — inline keys land in shell history and config files.
+- Treat API keys like secrets: anyone with `read` access can obtain source paste URLs.
+- The server never logs tokens.
+
+## Development
+
+Requires **Node.js 22+** (ESM, matching CI and the Docker image). The package uses `"type": "module"`.
+
+```bash
+npm install
+npm run dev          # tsx watch src/server.ts (port 3000, override with PORT)
+npm test             # node:test via tsx (auth, retry budget, schemas, dual-era handler)
+npm run typecheck    # tsc --noEmit (includes tests)
+npm run build        # tsc -> dist/ (tests excluded)
+npm run check:versions  # package.json / server.json / plugin.json agree
+npm start            # node dist/server.js
+```
+
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs typecheck, tests, and build on every PR.
+
+Local endpoint: `http://localhost:3000/mcp`. Health check: `GET /health`.
+
+For local testing you can put `OUTBOUNDSYNC_API_KEY=osapi_...` in your environment **and** set `OUTBOUNDSYNC_ALLOW_ENV_KEY=true`; requests without an Authorization header then fall back to that key.
+
+Both are required, and the fallback is refused outright when `NODE_ENV=production`. The opt-in exists so that a deploy which merely forgets to set `NODE_ENV` cannot silently serve every unauthenticated caller using the operator's own API key. Never set `OUTBOUNDSYNC_ALLOW_ENV_KEY` in a deployed environment — the server logs a warning at boot when it is active.
+
+Environment variables:
+
+| Var | Default | Purpose |
+|---|---|---|
+| `PORT` | `3000` | Listen port |
+| `OUTBOUNDSYNC_API_BASE_URL` | `https://app.outboundsync.com/api/v1` | Upstream API base |
+| `OUTBOUNDSYNC_API_KEY` | — | Dev-only auth fallback; inert without `OUTBOUNDSYNC_ALLOW_ENV_KEY` |
+| `OUTBOUNDSYNC_ALLOW_ENV_KEY` | — | Must be exactly `true` to enable the dev fallback. Never in production |
+| `MCP_ALLOWED_HOSTS` | per `NODE_ENV` | Comma-separated `Host` allowlist for `/mcp` |
+| `MCP_ALLOWED_ORIGINS` | per `NODE_ENV` | Comma-separated `Origin` allowlist for `/mcp` (see below) |
+| `NODE_ENV` | — | `production` enables Host/Origin allowlists on `/mcp` for `mcp.outboundsync.com` and disables the env-key fallback |
+
+## Deployment
+
+```bash
+docker build -t outboundsync-mcp .
+docker run -p 3000:3000 outboundsync-mcp
+```
+
+The image runs with `NODE_ENV=production` (Host/Origin validation on `/mcp` for `mcp.outboundsync.com`, env-key fallback off) as the non-root `node` user. Hosting target for `mcp.outboundsync.com` is still TBD.
+
+DNS-rebinding guards (`Host` / `Origin`) apply only to `/mcp`. `/health` and `/` stay open so platform probes can use an internal `Host`. Local/dev allows loopback hostnames on `/mcp` only. Both lists are overridable via `MCP_ALLOWED_HOSTS` / `MCP_ALLOWED_ORIGINS` without a code change.
+
+**Browser clients are not supported.** The default `Origin` allowlist admits no origin a browser would send, and CORS preflight is not handled — so the browser MCP Inspector and web-based clients cannot connect. This is deliberate for a Bearer-token server: it will be revisited with OAuth. Non-browser clients (Cursor, Claude Code, CLI, server-to-server) send no `Origin` header and are unaffected.
+
+Requests that fail to parse (oversized or malformed bodies) and unknown routes answer with JSON, never HTML, and never include a stack trace.
+
+## Error handling
+
+Tool errors return `isError: true` with a machine-readable body: `auth_required`, `unauthorized`, `forbidden` (API access not enabled), `rate_limited` (includes `retryAfterSeconds`), or `upstream_error`. Retries use an overall ~30s budget per call — a 429 whose `Retry-After` exceeds the remaining budget returns immediately instead of hanging.
+
+**5xx responses are retried on `GET` only.** A 5xx can arrive after the API has already committed a write, so retrying a `POST`/`PATCH`/`DELETE` would risk double-queuing a CRM sync or creating a duplicate webhook endpoint. 429s are retried on every method (a 429 means the request was not processed).
+
+Output schemas are deliberately permissive (see [src/types/permissive.ts](src/types/permissive.ts)): they document the response shape for the model, but an added, removed, or retyped upstream field degrades to pass-through rather than causing the SDK to discard the payload.
+
+## Discovery listings (after production URL is live)
+
+Registry/directory artifacts are in-repo; submit only after `https://mcp.outboundsync.com/health` is up. Checklist and paste-ready copy: [docs/listing-kit.md](docs/listing-kit.md).
+
+| Artifact | Purpose |
+|---|---|
+| [`server.json`](server.json) | Official MCP Registry (`com.outboundsync/mcp`, remote + Bearer header) |
+| [`.cursor-plugin/plugin.json`](.cursor-plugin/plugin.json) + [`mcp.json`](mcp.json) | Cursor plugin / cursor.directory |
+| [`glama.json`](glama.json) | Glama ownership claim |
+
+Claude Connectors and OpenAI Plugins require OAuth — deferred. Broader GTM MCP patterns (Databar / ZoomInfo) are pinned in [docs/FUTURE-gtm-mcp-patterns.md](docs/FUTURE-gtm-mcp-patterns.md); do not implement until more API endpoints exist.
+
+## Pre-deploy checklist
+
+- [ ] **Stand up `mcp.outboundsync.com`** — it currently has no DNS record, and every listing artifact points at it
+- [ ] **Coordinate upstream rate limiting** — the API guard limits per IP (120/min) and all MCP traffic egresses from one IP, so one heavy client can rate-limit every other customer. Per-key limiting (or an egress allowlist) must land upstream before GA
+- [ ] `NODE_ENV=production` set (Host/Origin validation on, env-key fallback off)
+- [ ] `OUTBOUNDSYNC_ALLOW_ENV_KEY` **not** set in the deployed environment
+- [ ] Smoke-test with a real key: `get_me` → `get_account_status` → `list_sources`, and confirm no tool returns an output validation error
+- [ ] Re-diff `src/types/schemas.ts` against the v1 OpenAPI document. Drift is no longer fatal (output schemas are permissive), but the declared shapes are what the model reads
+- [ ] After deploy: run [docs/listing-kit.md](docs/listing-kit.md) (registry → aggregators → Cursor plugin)
+
+Note: the published OpenAPI document covers 16 of the 35 wrapped routes — `/requests*`, `/syncs*`,
+`/webhooks*` and `/events*` are live but undocumented. Tracked API-side; it does not block this server.

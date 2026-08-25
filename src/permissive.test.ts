@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { z } from "zod";
+import { permissiveOutput } from "./types/permissive.js";
+import { allTools } from "./tools/index.js";
+import { connectionsResponse, meResponse, syncsResponse } from "./types/schemas.js";
+
+// The SDK discards a tool's entire payload when structuredContent fails
+// outputSchema validation. These cases are the upstream drift that must NOT
+// cost a customer their data.
+const SYNC = {
+  id: 1,
+  status: "success",
+  connectionId: 1,
+  sourceId: 1,
+  eventType: "EMAIL_SENT",
+  toEmail: "a@b.c",
+  platform: "smartlead",
+  payloadId: 1,
+  error: null,
+  createdAt: "2026-08-01T00:00:00Z",
+};
+
+function page(item: unknown): Record<string, unknown> {
+  return { data: [item], hasMore: false, nextCursor: null };
+}
+
+describe("permissiveOutput", () => {
+  const schema = permissiveOutput(syncsResponse);
+
+  it("accepts the documented shape", () => {
+    assert.equal(schema.safeParse(page(SYNC)).success, true);
+  });
+
+  it("accepts a field the API adds later, and preserves it", () => {
+    const result = schema.safeParse(page({ ...SYNC, brandNewField: "kept" }));
+    assert.equal(result.success, true);
+    assert.match(JSON.stringify(result.data), /kept/);
+  });
+
+  it("preserves an added top-level field", () => {
+    const result = schema.safeParse({ ...page(SYNC), totalCount: 5 });
+    assert.equal(result.success, true);
+    assert.match(JSON.stringify(result.data), /totalCount/);
+  });
+
+  it("accepts a field the API stops sending", () => {
+    const { payloadId, ...withoutPayloadId } = SYNC;
+    assert.equal(schema.safeParse(page(withoutPayloadId)).success, true);
+  });
+
+  it("accepts null where a concrete type was declared", () => {
+    assert.equal(schema.safeParse(page({ ...SYNC, payloadId: null })).success, true);
+  });
+
+  it("accepts an enum value the API adds later", () => {
+    // GET /connections types `status` as a plain string upstream; the source
+    // schema narrows it to five values.
+    const connections = permissiveOutput(connectionsResponse);
+    const result = connections.safeParse({
+      connections: [
+        {
+          id: 1,
+          crm: "hubspot",
+          status: "pending_reauth",
+          organizationId: null,
+          organizationDomain: null,
+          capabilities: { sync: true, destinations: true, blocklists: true },
+          createdAt: "2026-08-01T00:00:00Z",
+        },
+      ],
+    });
+    assert.equal(result.success, true);
+  });
+
+  it("tolerates drift nested several levels deep", () => {
+    const me = permissiveOutput(meResponse);
+    const result = me.safeParse({
+      account: { id: 1, email: null, newlyAddedField: "x" },
+      apiKey: { name: "k", scopes: ["read"], connectionScope: "account", connectionId: null },
+      connections: [],
+      links: {},
+    });
+    assert.equal(result.success, true);
+  });
+
+  it("still documents property names for the model", () => {
+    const json = JSON.stringify(z.toJSONSchema(permissiveOutput(syncsResponse)));
+    assert.match(json, /payloadId/);
+    // A closed object would make strict clients reject additive fields.
+    assert.equal(json.includes('"additionalProperties":false'), false);
+  });
+
+  it("leaves no tool's output schema closed", () => {
+    for (const tool of allTools) {
+      const json = JSON.stringify(z.toJSONSchema(permissiveOutput(tool.outputSchema)));
+      assert.equal(
+        json.includes('"additionalProperties":false'),
+        false,
+        `${tool.name} has a closed output schema`,
+      );
+    }
+  });
+});

@@ -1,0 +1,41 @@
+{
+  "name": "outboundsync-mcp",
+  "version": "0.3.0",
+  "description": "OutboundSync MCP server — tools over the live OutboundSync API v1",
+  "main": "dist/server.js",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/server.js",
+    "test": "tsx --test src/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "check:versions": "node scripts/check-versions.mjs"
+  },
+  "keywords": [
+    "mcp",
+    "outboundsync"
+  ],
+  "author": "OutboundSync",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/express": "2.0.0",
+    "@modelcontextprotocol/node": "2.0.0",
+    "@modelcontextprotocol/server": "2.0.0",
+    "express": "^5.2.1",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "^26.1.0",
+    "tsx": "^4.23.0",
+    "typescript": "^6.0.3"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "overrides": {
+    "hono": "^4.13.4"
+  }
+}
