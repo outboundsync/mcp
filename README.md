@@ -127,11 +127,11 @@ Claude Connectors and OpenAI Plugins require OAuth — deferred. Broader GTM MCP
 
 ## Pre-deploy checklist
 
-- [ ] **Stand up `mcp.outboundsync.com`** — it currently has no DNS record, and every listing artifact points at it
+- [x] **`mcp.outboundsync.com` is live** — Fly `iad`, cert issued, Cursor `get_me` verified (OS-1254–1258). DNS-AID `_mcp._agents` is published from the website repo (`npm run publish:dns-aid`) after OS-754 docs merge.
 - [ ] **Coordinate upstream rate limiting** — the API guard limits per IP (120/min) and all MCP traffic egresses from one IP, so one heavy client can rate-limit every other customer. Per-key limiting (or an egress allowlist) must land upstream before GA
-- [ ] `NODE_ENV=production` set (Host/Origin validation on, env-key fallback off)
-- [ ] `OUTBOUNDSYNC_ALLOW_ENV_KEY` **not** set in the deployed environment
-- [ ] Smoke-test with a real key: `get_me` → `get_account_status` → `list_sources`, and confirm no tool returns an output validation error
+- [x] `NODE_ENV=production` set (Host/Origin validation on, env-key fallback off)
+- [x] `OUTBOUNDSYNC_ALLOW_ENV_KEY` **not** set in the deployed environment
+- [x] Smoke-test with a real key: `get_me` → `get_account_status` → `list_sources`, and confirm no tool returns an output validation error
 - [ ] Re-diff `src/types/schemas.ts` against the v1 OpenAPI document. Drift is no longer fatal (output schemas are permissive), but the declared shapes are what the model reads
 - [ ] After deploy: run [docs/listing-kit.md](docs/listing-kit.md) (registry → aggregators → Cursor plugin)
 
