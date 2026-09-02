@@ -18,7 +18,7 @@ Claude Connectors and OpenAI Plugins are **out of scope** until OAuth exists.
 | **Auth** | Bearer API key (`osapi_...`) via `Authorization` header |
 | **Categories** | CRM, Sales, Productivity, Developer tools |
 | **Homepage** | https://outboundsync.com |
-| **Documentation** | https://outboundsync.com/docs/api/v1/ (customer MCP setup guide: publish with customer-docs todo) |
+| **Documentation** | https://outboundsync.com/docs/integrations/ai-and-agents/mcp/ |
 | **Privacy policy** | https://outboundsync.com/privacy-policy/ |
 | **Support** | support@outboundsync.com |
 | **Registry name** | `com.outboundsync/mcp` |
@@ -115,3 +115,12 @@ Checklist: valid `plugin.json` `name`, description, `variables` schema matches `
 | OpenAI Plugins (platform.openai.com/plugins) | Public plugins expect OAuth 2.1 + domain verification + review demo account |
 
 Revisit after MCP OAuth ships. Tool annotations (`title`, `readOnlyHint`) are already in place.
+
+## Distribution order (post OS-754)
+
+1. **This listing kit** — registry + aggregators once docs URL is live (`/docs/integrations/ai-and-agents/mcp/`).
+2. **Harness plugins** (same hosted URL): [OS-1251](https://linear.app/outboundsync/issue/OS-1251) Cursor → [OS-1249](https://linear.app/outboundsync/issue/OS-1249) Claude Code, [OS-1250](https://linear.app/outboundsync/issue/OS-1250) Codex, [OS-1252](https://linear.app/outboundsync/issue/OS-1252) Grok Build.
+3. **[OS-1253](https://linear.app/outboundsync/issue/OS-1253) CLI** after plugins.
+4. Optional later: [OS-753](https://linear.app/outboundsync/issue/OS-753) skills-pack plugins (not required for MCP).
+
+Databar / Freckle / ZoomInfo remain API consumers and partnership content — not GTM MCP clones (see [FUTURE-gtm-mcp-patterns.md](FUTURE-gtm-mcp-patterns.md)).
