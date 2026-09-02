@@ -18,7 +18,7 @@ Claude Connectors and OpenAI Plugins are **out of scope** until [OS-1370](https:
 | **Auth** | Bearer API key (`osapi_...`) via `Authorization` header |
 | **Categories** | CRM, Sales, Productivity, Developer tools |
 | **Homepage** | https://outboundsync.com |
-| **Documentation** | https://outboundsync.com/docs/integrations/ai-and-agents/mcp/ |
+| **Documentation** | https://outboundsync.com/docs/mcp/ |
 | **Privacy policy** | https://outboundsync.com/privacy-policy/ |
 | **Support** | support@outboundsync.com |
 | **Registry name** | `com.outboundsync/mcp` |
@@ -133,7 +133,7 @@ Revisit parent [OS-1369](https://linear.app/outboundsync/issue/OS-1369). Tool an
 
 ## Distribution order (post OS-754)
 
-1. **This listing kit** — registry + aggregators once docs URL is live (`/docs/integrations/ai-and-agents/mcp/`).
+1. **This listing kit** — registry + aggregators once docs URL is live (`/docs/mcp/`).
 2. **Harness plugins** (same hosted URL): [OS-1251](https://linear.app/outboundsync/issue/OS-1251) Cursor → [OS-1249](https://linear.app/outboundsync/issue/OS-1249) Claude Code, [OS-1250](https://linear.app/outboundsync/issue/OS-1250) Codex, [OS-1252](https://linear.app/outboundsync/issue/OS-1252) Grok Build.
 3. **[OS-1253](https://linear.app/outboundsync/issue/OS-1253) CLI** after plugins.
 4. Optional later: [OS-753](https://linear.app/outboundsync/issue/OS-753) skills-pack plugins (not required for MCP).

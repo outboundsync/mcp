@@ -2,7 +2,7 @@
 
 export const MCP_ENDPOINT = "https://mcp.outboundsync.com/mcp";
 export const MCP_HEALTH = "https://mcp.outboundsync.com/health";
-export const MCP_DOCS = "https://outboundsync.com/docs/integrations/ai-and-agents/mcp/";
+export const MCP_DOCS = "https://outboundsync.com/docs/mcp/";
 
 export type McpServerCard = {
   serverInfo: { name: string; version: string };
