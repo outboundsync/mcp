@@ -4,6 +4,8 @@ Remote [MCP](https://modelcontextprotocol.io) server for [OutboundSync](https://
 
 **Endpoint:** `https://mcp.outboundsync.com/mcp` (streamable HTTP)
 
+**Documentation:** https://outboundsync.com/docs/mcp/
+
 **Protocol:** Serves [MCP `2026-07-28`](https://modelcontextprotocol.io/specification/2026-07-28) and legacy 2025-era clients from the same URL (`createMcpHandler` dual-era / `legacy: 'stateless'`).
 
 ## Tools
