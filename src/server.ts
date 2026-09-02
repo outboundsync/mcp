@@ -5,6 +5,10 @@ import express, { type Request, type Response, type NextFunction } from "express
 import { pathToFileURL } from "node:url";
 import { envKeyFallbackEnabled, extractBearerToken } from "./auth.js";
 import { createMcpServer } from "./create-mcp-server.js";
+import {
+  buildMcpServerCard,
+  buildOAuthProtectedResource,
+} from "./discovery.js";
 import { VERSION } from "./outboundsync-client.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -51,6 +55,29 @@ app.get("/", (_req, res) => {
     docs: DOCS_URL,
     protocol: "2026-07-28",
   });
+});
+
+const mcpServerCard = buildMcpServerCard(VERSION);
+const oauthProtectedResource = buildOAuthProtectedResource();
+
+function serveJsonDiscovery(_req: Request, res: Response, body: unknown): void {
+  res.type("application/json").json(body);
+}
+
+app.get("/.well-known/mcp/server-card.json", (req, res) => {
+  serveJsonDiscovery(req, res, mcpServerCard);
+});
+
+app.get("/.well-known/mcp/server-cards.json", (req, res) => {
+  serveJsonDiscovery(req, res, [mcpServerCard]);
+});
+
+app.get("/.well-known/oauth-protected-resource", (req, res) => {
+  serveJsonDiscovery(req, res, oauthProtectedResource);
+});
+
+app.get("/.well-known/oauth-protected-resource.json", (req, res) => {
+  serveJsonDiscovery(req, res, oauthProtectedResource);
 });
 
 function requireBearerUnlessDevFallback(req: Request, res: Response, next: NextFunction): void {

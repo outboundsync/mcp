@@ -75,6 +75,30 @@ describe("Express /mcp auth gate", () => {
     assert.match(res.body, /Missing Authorization header/);
   });
 
+  it("serves MCP Server Card and OAuth PRM without auth", async () => {
+    for (const discoveryPath of [
+      "/.well-known/mcp/server-card.json",
+      "/.well-known/mcp/server-cards.json",
+      "/.well-known/oauth-protected-resource",
+      "/.well-known/oauth-protected-resource.json",
+    ]) {
+      const res = await fetch(`${baseUrl}${discoveryPath}`);
+      assert.equal(res.status, 200, discoveryPath);
+      assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+      const body = (await res.json()) as Record<string, unknown>;
+      if (discoveryPath.includes("server-cards")) {
+        assert.ok(Array.isArray(body));
+      } else if (discoveryPath.includes("server-card")) {
+        assert.equal((body.serverInfo as { name?: string })?.name, "OutboundSync");
+        assert.equal(body.endpoint, "https://mcp.outboundsync.com/mcp");
+      } else {
+        assert.equal(body.resource, "https://mcp.outboundsync.com/mcp");
+        assert.deepEqual(body.bearer_methods_supported, ["header"]);
+        assert.equal(body.authorization_servers, undefined);
+      }
+    }
+  });
+
   it("serves /health without auth or Host allowlist", async () => {
     // Platform probes often use an internal Host — must not 403.
     // undici may ignore Host overrides; use node:http so the header is real.
