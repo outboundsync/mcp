@@ -48,7 +48,7 @@ Modern (`2026-07-28`) clients probe `server/discover` first — send the same Be
 | **Cursor** | ✅ | `headers` in `mcp.json` with `${env:OUTBOUNDSYNC_API_KEY}` — see [examples/mcp.json](examples/mcp.json) |
 | **Claude Code** | ✅ | `claude mcp add --transport http` with `--header` — see [examples/claude-code.sh](examples/claude-code.sh) |
 | **MCP Inspector / direct HTTP** | ✅ | Send the header directly |
-| **claude.ai / Claude Desktop remote connectors** | ❌ | These expect OAuth or no auth. Not supported yet; OAuth is planned. |
+| **claude.ai / Claude Desktop remote connectors** | ❌ | These expect OAuth or no auth. Tracked in [OS-1370](https://linear.app/outboundsync/issue/OS-1370). |
 
 ### Security notes
 
@@ -73,6 +73,8 @@ npm start            # node dist/server.js
 CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs typecheck, tests, and build on every PR.
 
 Local endpoint: `http://localhost:3000/mcp`. Health check: `GET /health`.
+
+Unauthenticated discovery (no Bearer required): `GET /.well-known/mcp/server-card.json`, `GET /.well-known/oauth-protected-resource`.
 
 For local testing you can put `OUTBOUNDSYNC_API_KEY=osapi_...` in your environment **and** set `OUTBOUNDSYNC_ALLOW_ENV_KEY=true`; requests without an Authorization header then fall back to that key.
 
@@ -123,7 +125,7 @@ Registry/directory artifacts are in-repo; submit only after `https://mcp.outboun
 | [`.cursor-plugin/plugin.json`](.cursor-plugin/plugin.json) + [`mcp.json`](mcp.json) | Cursor plugin / cursor.directory |
 | [`glama.json`](glama.json) | Glama ownership claim |
 
-Claude Connectors and OpenAI Plugins require OAuth — deferred. Broader GTM MCP patterns (Databar / ZoomInfo) are pinned in [docs/FUTURE-gtm-mcp-patterns.md](docs/FUTURE-gtm-mcp-patterns.md); do not implement until more API endpoints exist.
+Claude Connectors and OpenAI Plugins require OAuth — see [OS-1369](https://linear.app/outboundsync/issue/OS-1369) / [OS-1370](https://linear.app/outboundsync/issue/OS-1370). Broader GTM MCP patterns (Databar / ZoomInfo) are pinned in [docs/FUTURE-gtm-mcp-patterns.md](docs/FUTURE-gtm-mcp-patterns.md); revisit [OS-1377](https://linear.app/outboundsync/issue/OS-1377) when more API endpoints exist.
 
 ## Pre-deploy checklist
 

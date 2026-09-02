@@ -3,7 +3,7 @@
 Paste-ready copy and post-deploy checklist for directory listings.
 **Do not submit until** `https://mcp.outboundsync.com/health` returns ok and a smoke `get_me` succeeds with a real key.
 
-Claude Connectors and OpenAI Plugins are **out of scope** until OAuth exists.
+Claude Connectors and OpenAI Plugins are **out of scope** until [OS-1370](https://linear.app/outboundsync/issue/OS-1370) ships.
 
 ## Shared listing copy
 
@@ -27,6 +27,20 @@ Claude Connectors and OpenAI Plugins are **out of scope** until OAuth exists.
 ### Tools (for forms that ask)
 
 See [README.md](../README.md) for the full tool list (35 tools covering live API v1). Not all tools are zero-argument. Writes require a `write`-scoped key.
+
+---
+
+## HTTP discovery (shipped)
+
+Unauthenticated on `mcp.outboundsync.com` and `outboundsync.com`:
+
+| Path | Purpose |
+|---|---|
+| `/.well-known/mcp/server-card.json` | MCP Server Card (draft SEP-1649/2127) |
+| `/.well-known/oauth-protected-resource` | RFC 9728 PRM — Bearer API keys only (no AS yet) |
+| `GET /health` | Liveness |
+
+Apex also serves `/auth.md`, `/.well-known/api-catalog` (RFC 9727), and the agent discovery manifest. Re-scan with [isitagentready.com](https://isitagentready.com/). Draft card follow-up: [OS-1376](https://linear.app/outboundsync/issue/OS-1376).
 
 ---
 
@@ -83,7 +97,7 @@ Use the shared copy table above. Submit only after D1 (or at least after the pro
 
 - https://smithery.ai/new — paste remote HTTPS URL.
 - Declare auth: bearer / API key (`Authorization: Bearer osapi_...`).
-- If tool auto-scan fails without a key, optionally serve `/.well-known/mcp/server-card.json` from `mcp.outboundsync.com` (server-info + tool summary) — not required for a basic listing.
+- If tool auto-scan fails without a key, point at `https://mcp.outboundsync.com/.well-known/mcp/server-card.json` (also on apex).
 
 ### GitHub topics (when repo is public)
 
@@ -109,12 +123,13 @@ Checklist: valid `plugin.json` `name`, description, `variables` schema matches `
 
 ## Explicitly deferred (needs OAuth)
 
-| Shelf | Why deferred |
-|---|---|
-| Claude Connectors Directory / platform.claude.com | Authenticated connectors require OAuth 2.0; static bearer is private-deploy only |
-| OpenAI Plugins (platform.openai.com/plugins) | Public plugins expect OAuth 2.1 + domain verification + review demo account |
+| Shelf | Linear | Why deferred |
+|---|---|---|
+| MCP OAuth + AS metadata | [OS-1370](https://linear.app/outboundsync/issue/OS-1370) | Real authorize/token before RFC 8414 / OIDC discovery |
+| Claude Connectors Directory / platform.claude.com | [OS-1371](https://linear.app/outboundsync/issue/OS-1371) | Authenticated connectors require OAuth 2.0 |
+| OpenAI Plugins (platform.openai.com/plugins) | [OS-1372](https://linear.app/outboundsync/issue/OS-1372) | OAuth 2.1 + domain verification + review demo account |
 
-Revisit after MCP OAuth ships. Tool annotations (`title`, `readOnlyHint`) are already in place.
+Revisit parent [OS-1369](https://linear.app/outboundsync/issue/OS-1369). Tool annotations (`title`, `readOnlyHint`) are already in place.
 
 ## Distribution order (post OS-754)
 
@@ -123,4 +138,4 @@ Revisit after MCP OAuth ships. Tool annotations (`title`, `readOnlyHint`) are al
 3. **[OS-1253](https://linear.app/outboundsync/issue/OS-1253) CLI** after plugins.
 4. Optional later: [OS-753](https://linear.app/outboundsync/issue/OS-753) skills-pack plugins (not required for MCP).
 
-Databar / Freckle / ZoomInfo remain API consumers and partnership content — not GTM MCP clones (see [FUTURE-gtm-mcp-patterns.md](FUTURE-gtm-mcp-patterns.md)).
+Databar / Freckle / ZoomInfo remain API consumers and partnership content — not GTM MCP clones (see [FUTURE-gtm-mcp-patterns.md](FUTURE-gtm-mcp-patterns.md); product revisit [OS-1377](https://linear.app/outboundsync/issue/OS-1377)).
