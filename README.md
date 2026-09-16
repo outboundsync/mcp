@@ -6,6 +6,8 @@ Remote [MCP](https://modelcontextprotocol.io) server for [OutboundSync](https://
 
 **Documentation:** https://outboundsync.com/docs/mcp/
 
+**This is the product MCP** — authenticated (`Authorization: Bearer osapi_…`) and it operates on **your** OutboundSync account data. The marketing site runs a separate, public, read-only [website MCP](https://outboundsync.com/docs/integrations/ai-and-agents/webmcp-and-site-actions/) at `https://outboundsync.com/api/mcp/` for site lookups (integrations, pricing, comparisons, docs) — no API key, no account data.
+
 **Protocol:** Serves [MCP `2026-07-28`](https://modelcontextprotocol.io/specification/2026-07-28) and legacy 2025-era clients from the same URL (`createMcpHandler` dual-era / `legacy: 'stateless'`).
 
 ## Tools
