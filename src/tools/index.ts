@@ -339,6 +339,9 @@ export const allTools: ToolDefinition[] = [
     path: "/webhooks/{id}",
     inputSchema: updateWebhookInput,
     outputSchema: webhookEndpointResource,
+    // Explicit, not just the PATCH default: changing url/enabledEvents
+    // irreversibly reroutes where lead data is delivered.
+    annotations: { destructiveHint: true },
   },
   {
     name: "delete_webhook",
