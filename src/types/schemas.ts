@@ -16,7 +16,11 @@ export const isoDateTime = z.iso
   .datetime({ offset: true })
   .describe("ISO-8601 timestamp, e.g. 2026-08-01T00:00:00Z");
 
-/** Upstream rejects wider ranges; checked locally for a clearer error. */
+/**
+ * Mirrors parseRequiredDateRange in outboundsync/apps/server/src/api/v1/
+ * v1-observability.util.ts: a flat 31 × 24h cap (inclusive), from <= to.
+ * Checked locally for a clearer error; keep in sync if upstream changes.
+ */
 export const MAX_RANGE_DAYS = 31;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
