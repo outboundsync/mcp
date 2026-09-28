@@ -29,6 +29,7 @@ describe("errorResult", () => {
       error: {
         code: "rate_limited",
         message: "Too many requests.",
+        status: 429,
         retryAfterSeconds: 30,
         remediation: "Wait 30s.",
       },
@@ -36,9 +37,20 @@ describe("errorResult", () => {
   });
 
   it("omits optional fields when unset", () => {
-    const result = errorResult(new OutboundSyncApiError("unauthorized", "Invalid API key.", 401));
+    const result = errorResult(new OutboundSyncApiError("auth_required", "No key."));
     assert.deepEqual(textPayload(result as never), {
-      error: { code: "unauthorized", message: "Invalid API key." },
+      error: { code: "auth_required", message: "No key." },
+    });
+  });
+
+  // Upstream messages rarely name the status; the agent needs it to tell a
+  // 409 (already syncing) or 404 from a retryable 5xx.
+  it("includes the upstream HTTP status", () => {
+    const result = errorResult(
+      new OutboundSyncApiError("upstream_error", "Blocklist is already syncing.", 409),
+    );
+    assert.deepEqual(textPayload(result as never), {
+      error: { code: "upstream_error", message: "Blocklist is already syncing.", status: 409 },
     });
   });
 

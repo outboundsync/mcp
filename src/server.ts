@@ -9,7 +9,7 @@ import {
   buildMcpServerCard,
   buildOAuthProtectedResource,
 } from "./discovery.js";
-import { VERSION } from "./outboundsync-client.js";
+import { VERSION } from "./version.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
@@ -60,25 +60,20 @@ app.get("/", (_req, res) => {
 const mcpServerCard = buildMcpServerCard(VERSION);
 const oauthProtectedResource = buildOAuthProtectedResource();
 
-function serveJsonDiscovery(_req: Request, res: Response, body: unknown): void {
-  res.type("application/json").json(body);
-}
-
-app.get("/.well-known/mcp/server-card.json", (req, res) => {
-  serveJsonDiscovery(req, res, mcpServerCard);
+app.get("/.well-known/mcp/server-card.json", (_req, res) => {
+  res.json(mcpServerCard);
 });
 
-app.get("/.well-known/mcp/server-cards.json", (req, res) => {
-  serveJsonDiscovery(req, res, [mcpServerCard]);
+app.get("/.well-known/mcp/server-cards.json", (_req, res) => {
+  res.json([mcpServerCard]);
 });
 
-app.get("/.well-known/oauth-protected-resource", (req, res) => {
-  serveJsonDiscovery(req, res, oauthProtectedResource);
-});
-
-app.get("/.well-known/oauth-protected-resource.json", (req, res) => {
-  serveJsonDiscovery(req, res, oauthProtectedResource);
-});
+app.get(
+  ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource.json"],
+  (_req, res) => {
+    res.json(oauthProtectedResource);
+  },
+);
 
 function requireBearerUnlessDevFallback(req: Request, res: Response, next: NextFunction): void {
   // Dev may fall back to OUTBOUNDSYNC_API_KEY (see auth.ts); production never does,
@@ -98,9 +93,10 @@ app.all(
   hostHeaderValidation(allowedHosts),
   originValidation(allowedOrigins),
   requireBearerUnlessDevFallback,
-  (req, res) => {
-    void nodeHandler(req, res, req.body);
-  },
+  // Return the promise: Express 5 routes a rejection to the error handler
+  // below. A floating promise would surface as an unhandledRejection and take
+  // the whole process (and every in-flight call) down.
+  (req, res) => nodeHandler(req, res, req.body),
 );
 
 app.use((_req, res) => {

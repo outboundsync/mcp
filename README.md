@@ -37,7 +37,7 @@ Writes (`retry_sync`, destination/webhook replay, blocklist pause/resync, webhoo
 | `rotate_webhook_secret` / `test_webhook` / `list_webhook_deliveries` / `replay_webhook_delivery` | `/webhooks/:id/*` | Secrets, ping, deliveries (`write` where noted) |
 | `list_events` / `get_event` | `GET /events*` | Platform event log |
 
-Tool order is fixed for stable client/LLM prompt caches. Read tools set `readOnlyHint: true`. Observability list tools require `from` and `to` — full ISO-8601 timestamps (`2026-08-01T00:00:00Z`), max 31 days apart — and page at most 500 records per call. The three `*_metrics` tools return aggregate counts and accept a date range only, no paging.
+Tool order is fixed for stable client/LLM prompt caches. Read tools set `readOnlyHint: true`; every write sets `destructiveHint` explicitly (only `update_webhook`, `delete_webhook`, and `rotate_webhook_secret` are destructive). Observability list tools require `from` and `to` — full ISO-8601 timestamps (`2026-08-01T00:00:00Z`), max 31 days apart, validated locally — and page at most 500 records per call. The three `*_metrics` tools return aggregate counts and accept a date range only, no paging.
 
 ## Authentication
 

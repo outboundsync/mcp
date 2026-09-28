@@ -1,20 +1,14 @@
-import { createRequire } from "node:module";
 import type { HttpMethod } from "./build-request.js";
 import { toQueryString } from "./build-request.js";
 import { OutboundSyncApiError } from "./errors.js";
-
-// createRequire so the path resolves at runtime relative to the executing
-// file — dist/ and src/ both sit one level below package.json. A static JSON
-// import would break rootDir / bake the JSON into dist.
-const require = createRequire(import.meta.url);
-const { version } = require("../package.json") as { version: string };
+import { VERSION } from "./version.js";
 
 const DEFAULT_BASE_URL = "https://app.outboundsync.com/api/v1";
 const REQUEST_TIMEOUT_MS = 30_000;
 // Overall budget across all attempts for one logical call — not per-attempt.
 const RETRY_BUDGET_MS = 30_000;
 
-const USER_AGENT = `outboundsync-mcp/${version}`;
+const USER_AGENT = `outboundsync-mcp/${VERSION}`;
 
 function baseUrl(): string {
   return (process.env.OUTBOUNDSYNC_API_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/$/, "");
@@ -28,6 +22,10 @@ function parseRetryAfter(res: Response): number {
   const raw = res.headers.get("retry-after");
   const seconds = raw ? Number(raw) : NaN;
   return Number.isFinite(seconds) && seconds >= 0 ? seconds : 60;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function nestMessage(body: unknown): string | undefined {
@@ -95,7 +93,18 @@ export async function apiRequest(options: ApiRequestOptions): Promise<unknown> {
     if (res.ok) {
       if (res.status === 204 || res.status === 205) return { ok: true };
       const parsed = await readBody(res);
-      return parsed === undefined ? { ok: true } : parsed;
+      if (parsed === undefined) return { ok: true };
+      // Every v1 route answers with a JSON object. Anything else (an HTML page
+      // from a proxy, a bare string) cannot be structuredContent — fail loudly
+      // rather than hand the model garbage.
+      if (!isPlainObject(parsed)) {
+        throw new OutboundSyncApiError(
+          "upstream_error",
+          `OutboundSync API returned a non-JSON response for ${method} ${path}.`,
+          res.status,
+        );
+      }
+      return parsed;
     }
 
     const errorBody = await readBody(res);
@@ -117,8 +126,7 @@ export async function apiRequest(options: ApiRequestOptions): Promise<unknown> {
         detail ?? "API access is not enabled for this account.",
         403,
         undefined,
-        detail ??
-          "Enable API access for at least one connection in the OutboundSync dashboard at https://app.outboundsync.com. Write tools also require a key with the write scope; webhook management requires an account-scoped key.",
+        "Enable API access for at least one connection in the OutboundSync dashboard at https://app.outboundsync.com. Write tools also require a key with the write scope; webhook management requires an account-scoped key.",
       );
     }
 
@@ -164,4 +172,4 @@ export async function apiGet(path: string, apiKey: string): Promise<unknown> {
   return apiRequest({ method: "GET", path, apiKey });
 }
 
-export { USER_AGENT, version as VERSION };
+export { USER_AGENT, VERSION };

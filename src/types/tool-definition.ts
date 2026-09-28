@@ -1,3 +1,4 @@
+import type { ToolAnnotations } from "@modelcontextprotocol/server";
 import type { z } from "zod";
 import type { HttpMethod } from "../build-request.js";
 
@@ -11,4 +12,6 @@ export interface ToolDefinition {
   inputSchema: z.ZodObject<z.ZodRawShape>;
   /** Standard Schema object (z.object) for structuredContent validation. */
   outputSchema: z.ZodObject<z.ZodRawShape>;
+  /** Overrides the HTTP-method defaults (see create-mcp-server.ts). */
+  annotations?: ToolAnnotations;
 }

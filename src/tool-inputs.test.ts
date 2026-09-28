@@ -57,6 +57,56 @@ describe("date ranges", () => {
   });
 });
 
+describe("date range bounds", () => {
+  const rangeTools = allTools.filter((tool) => {
+    const keys = Object.keys(tool.inputSchema.shape);
+    return keys.includes("from") && keys.includes("to");
+  });
+
+  // Fill the non-range required args so only from/to decide the outcome.
+  function argsFor(name: string, from: string, to: string): Record<string, unknown> {
+    const tool = allTools.find((t) => t.name === name)!;
+    const args: Record<string, unknown> = { from, to };
+    for (const placeholder of tool.path.matchAll(/\{([A-Za-z][A-Za-z0-9]*)\}/g)) {
+      args[placeholder[1]!] = 1;
+    }
+    return args;
+  }
+
+  it("covers every range tool", () => {
+    assert.equal(rangeTools.length, 10);
+  });
+
+  for (const tool of rangeTools) {
+    it(`${tool.name} rejects a reversed range`, () => {
+      const result = tool.inputSchema.safeParse(argsFor(tool.name, TO, FROM));
+      assert.equal(result.success, false);
+      assert.match(result.error!.issues[0]!.message, /on or after/);
+    });
+
+    it(`${tool.name} rejects a span over 31 days and accepts exactly 31`, () => {
+      const over = tool.inputSchema.safeParse(argsFor(tool.name, FROM, "2026-09-01T00:00:01Z"));
+      assert.equal(over.success, false);
+      assert.match(over.error!.issues[0]!.message, /maximum is 31/);
+      assert.equal(
+        tool.inputSchema.safeParse(argsFor(tool.name, FROM, "2026-09-01T00:00:00Z")).success,
+        true,
+      );
+    });
+  }
+
+  it("respects timezone offsets when measuring the span", () => {
+    // 23:00-01:00 on Aug 31 is 00:00Z on Sep 1 (exactly 31 days); an hour's
+    // offset a day later is over the limit.
+    const args = { from: "2026-08-01T00:00:00Z", to: "2026-09-01T23:00:00-01:00" };
+    assert.equal(inputFor("list_syncs").safeParse(args).success, false);
+    assert.equal(
+      inputFor("list_syncs").safeParse({ ...args, to: "2026-08-31T23:00:00-01:00" }).success,
+      true,
+    );
+  });
+});
+
 describe("metrics tools", () => {
   // These endpoints return aggregate counts; the API accepts only a date range.
   it("do not accept paging or status filters", () => {

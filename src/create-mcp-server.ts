@@ -1,12 +1,13 @@
-import { McpServer } from "@modelcontextprotocol/server";
+import { McpServer, type ToolAnnotations } from "@modelcontextprotocol/server";
 import { resolveApiKey } from "./auth.js";
 import type { HttpMethod } from "./build-request.js";
 import { isEmptyRecord, substitutePath } from "./build-request.js";
 import { OutboundSyncApiError } from "./errors.js";
 import { errorResult, successResult } from "./format-tool-result.js";
-import { apiRequest, VERSION } from "./outboundsync-client.js";
+import { apiRequest } from "./outboundsync-client.js";
 import { permissiveOutput } from "./types/permissive.js";
 import { allTools } from "./tools/index.js";
+import { VERSION } from "./version.js";
 
 const INSTRUCTIONS = `OutboundSync syncs outbound sequencer events (Smartlead, Instantly, etc.) to your CRM.
 
@@ -38,18 +39,17 @@ const AUTH_REQUIRED = new OutboundSyncApiError(
   'Send an "Authorization: Bearer osapi_..." header with the MCP request.',
 );
 
-function annotationsFor(method: HttpMethod): {
-  readOnlyHint: boolean;
-  destructiveHint?: boolean;
-  idempotentHint?: boolean;
-} {
+// destructiveHint defaults to true in the MCP spec whenever readOnlyHint is
+// false, so every write must state it explicitly or clients treat a retry or a
+// test ping like a delete. Tools override these defaults in tools/index.ts.
+function defaultAnnotations(method: HttpMethod): ToolAnnotations {
   switch (method) {
     case "GET":
       return { readOnlyHint: true, idempotentHint: true };
     case "POST":
-      return { readOnlyHint: false, idempotentHint: false };
+      return { readOnlyHint: false, destructiveHint: false, idempotentHint: false };
     case "PATCH":
-      return { readOnlyHint: false, idempotentHint: true };
+      return { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
     case "DELETE":
       return { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
     default: {
@@ -100,7 +100,7 @@ export function createMcpServer(): McpServer {
         // Loosened at registration so upstream drift degrades to pass-through
         // instead of the SDK discarding the payload. See types/permissive.ts.
         outputSchema: permissiveOutput(tool.outputSchema),
-        annotations: annotationsFor(tool.method),
+        annotations: { ...defaultAnnotations(tool.method), ...tool.annotations },
       },
       async (args, ctx) => {
         const apiKey = resolveApiKey(ctx);

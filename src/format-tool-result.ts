@@ -18,6 +18,7 @@ export function errorResult(err: unknown): CallToolResult {
       ? {
           code: err.code,
           message: err.message,
+          ...(err.status !== undefined && { status: err.status }),
           ...(err.retryAfterSeconds !== undefined && { retryAfterSeconds: err.retryAfterSeconds }),
           ...(err.remediation && { remediation: err.remediation }),
         }
