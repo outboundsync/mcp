@@ -16,12 +16,59 @@ export const isoDateTime = z.iso
   .datetime({ offset: true })
   .describe("ISO-8601 timestamp, e.g. 2026-08-01T00:00:00Z");
 
-export const dateRangeInput = z.object({
-  from: isoDateTime.describe("Range start (inclusive). Max span 31 days with `to`."),
-  to: isoDateTime.describe("Range end (inclusive)."),
-  cursor: z.string().optional().describe("Opaque cursor from the previous page."),
+/**
+ * Mirrors parseRequiredDateRange in outboundsync/apps/server/src/api/v1/
+ * v1-observability.util.ts: a flat 31 × 24h cap (inclusive), from <= to.
+ * Checked locally for a clearer error; keep in sync if upstream changes.
+ */
+export const MAX_RANGE_DAYS = 31;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const positiveId = (description: string) => z.number().int().positive().describe(description);
+const sourceIdFilter = positiveId("Only this inbound source (id from list_sources).").optional();
+const connectionIdFilter = positiveId("Only this CRM connection (id from list_connections).").optional();
+const webhookId = z.string().min(1).describe("Webhook id (oswhk_...)");
+
+const pageInput = z.object({
+  cursor: z.string().optional().describe("Opaque nextCursor from the previous page."),
   limit: z.number().int().min(1).max(500).optional().describe("Page size (default 100, max 500)."),
 });
+
+// Metrics endpoints return aggregate counts: no paging, no status filter.
+// Verified against GET /destinations/{id}/deliveries/metrics in the v1 OpenAPI spec.
+export const dateRangeOnlyInput = z.object({
+  from: isoDateTime.describe(`Range start (inclusive). Max span ${MAX_RANGE_DAYS} days with \`to\`.`),
+  to: isoDateTime.describe("Range end (inclusive)."),
+});
+
+export const dateRangeInput = dateRangeOnlyInput.extend(pageInput.shape);
+
+/**
+ * Reject reversed or over-wide ranges before they reach the API. Apply to leaf
+ * schemas only: zod refuses to .extend() an object that carries checks.
+ */
+function withDateRangeCheck<T extends z.ZodObject<z.ZodRawShape>>(schema: T): T {
+  return schema.check((ctx) => {
+    const { from, to } = ctx.value as { from?: unknown; to?: unknown };
+    // Malformed timestamps are already reported by isoDateTime; NaN falls through.
+    const spanMs = Date.parse(String(to)) - Date.parse(String(from));
+    if (spanMs < 0) {
+      ctx.issues.push({
+        code: "custom",
+        input: ctx.value,
+        path: ["to"],
+        message: "`to` must be on or after `from`.",
+      });
+    } else if (spanMs > MAX_RANGE_DAYS * DAY_MS) {
+      ctx.issues.push({
+        code: "custom",
+        input: ctx.value,
+        path: ["to"],
+        message: `Range spans ${(spanMs / DAY_MS).toFixed(1)} days; the maximum is ${MAX_RANGE_DAYS}. Split it into smaller windows.`,
+      });
+    }
+  });
+}
 
 export const componentStatus = z.enum([
   "ready",
@@ -438,50 +485,58 @@ export const eventDetailResponse = platformEventResource
   .loose();
 export const webhookDeliveriesResponse = cursorPage(platformEventDeliveryResource);
 
-export const metricsQueryInput = z.object({
-  from: isoDateTime,
-  to: isoDateTime,
-  connectionId: z.number().int().positive().optional(),
-  sourceId: z.number().int().positive().optional(),
-});
-
-export const listRequestsInput = dateRangeInput.extend({
-  sourceId: z.number().int().positive().optional(),
-});
-
-export const listSyncsInput = dateRangeInput.extend({
+// Unrefined bases, so per-source variants can extend them.
+const requestsQuery = dateRangeInput.extend({ sourceId: sourceIdFilter });
+const syncsQuery = dateRangeInput.extend({
   status: z.enum(["success", "warning", "error"]).optional(),
-  sourceId: z.number().int().positive().optional(),
-  connectionId: z.number().int().positive().optional(),
+  sourceId: sourceIdFilter,
+  connectionId: connectionIdFilter,
 });
 
-export const listDeliveriesInput = dateRangeInput.extend({
-  status: z.enum(["success", "error"]).optional(),
-  destinationId: z.number().int().positive().optional(),
-});
+export const listRequestsInput = withDateRangeCheck(requestsQuery);
+export const listSyncsInput = withDateRangeCheck(syncsQuery);
 
-// Metrics endpoints return aggregate counts: no paging, no status filter.
-// Verified against GET /destinations/{id}/deliveries/metrics in the v1 OpenAPI spec.
-export const dateRangeOnlyInput = z.object({
-  from: isoDateTime.describe("Range start (inclusive). Max span 31 days with `to`."),
-  to: isoDateTime.describe("Range end (inclusive)."),
-});
+export const listSourceRequestsInput = withDateRangeCheck(
+  requestsQuery.extend({ sourceId: positiveId("Inbound source id (from list_sources).") }),
+);
+export const listSourceSyncsInput = withDateRangeCheck(
+  syncsQuery.extend({ sourceId: positiveId("Inbound source id (from list_sources).") }),
+);
 
-export const requestMetricsInput = dateRangeOnlyInput.extend({
-  sourceId: z.number().int().positive().optional(),
-});
+export const listDeliveriesInput = withDateRangeCheck(
+  dateRangeInput.extend({
+    status: z.enum(["success", "error"]).optional(),
+    destinationId: positiveId("Only this destination (id from list_destinations).").optional(),
+  }),
+);
 
-export const syncMetricsInput = dateRangeOnlyInput.extend({
-  sourceId: z.number().int().positive().optional(),
-  connectionId: z.number().int().positive().optional(),
-});
+export const listDestinationDeliveriesInput = withDateRangeCheck(
+  dateRangeInput.extend({
+    id: positiveId("Destination id (from list_destinations)."),
+    status: z.enum(["success", "error"]).optional(),
+  }),
+);
 
-export const destinationDeliveryMetricsInput = dateRangeOnlyInput.extend({
-  id: z.number().int().positive().describe("Destination id."),
-});
+export const metricsQueryInput = withDateRangeCheck(
+  dateRangeOnlyInput.extend({ connectionId: connectionIdFilter, sourceId: sourceIdFilter }),
+);
 
-export const idInput = z.object({ id: z.number().int().positive() });
-export const webhookIdInput = z.object({ id: z.string().min(1).describe("Webhook id (oswhk_...)") });
+export const requestMetricsInput = withDateRangeCheck(
+  dateRangeOnlyInput.extend({ sourceId: sourceIdFilter }),
+);
+
+export const syncMetricsInput = withDateRangeCheck(
+  dateRangeOnlyInput.extend({ sourceId: sourceIdFilter, connectionId: connectionIdFilter }),
+);
+
+export const destinationDeliveryMetricsInput = withDateRangeCheck(
+  dateRangeOnlyInput.extend({ id: positiveId("Destination id (from list_destinations).") }),
+);
+
+export const syncIdInput = z.object({ id: positiveId("CRM sync id (from list_syncs).") });
+export const blocklistIdInput = z.object({ id: positiveId("Blocklist id (from list_blocklists).") });
+export const destinationIdInput = z.object({ id: positiveId("Destination id (from list_destinations).") });
+export const webhookIdInput = z.object({ id: webhookId });
 export const eventIdInput = z.object({ id: z.string().min(1).describe("Event id (osevt_...)") });
 
 export const contactOutreachInput = z
@@ -508,62 +563,43 @@ const httpsUrl = z
   .url()
   .refine((value) => value.startsWith("https://"), { message: "URL must use https://" });
 
+const enabledEvents = z
+  .array(z.string())
+  .optional()
+  .describe("Event types to subscribe to (e.g. sync.failed, sync.recovered). Omit or empty for all events.");
+
 export const createWebhookInput = z.object({
   url: httpsUrl.describe("HTTPS endpoint that receives platform events."),
   description: z.string().max(500).optional(),
-  enabledEvents: z
-    .array(z.string())
-    .optional()
-    .describe("Event types to subscribe to. Omit or empty for all events."),
+  enabledEvents,
 });
 
 export const updateWebhookInput = z.object({
-  id: z.string().min(1),
+  id: webhookId,
   url: httpsUrl.optional().describe("HTTPS endpoint that receives platform events."),
   description: z.string().max(500).optional(),
-  enabledEvents: z.array(z.string()).optional(),
-  isActive: z.boolean().optional(),
+  enabledEvents,
+  isActive: z.boolean().optional().describe("false pauses delivery without deleting the endpoint."),
 });
 
-export const listWebhookDeliveriesInput = z.object({
-  id: z.string().min(1),
+export const listWebhookDeliveriesInput = pageInput.extend({
+  id: webhookId,
   status: z.enum(["PENDING", "SUCCEEDED", "FAILED", "DEAD"]).optional(),
-  cursor: z.string().optional(),
-  limit: z.number().int().min(1).max(500).optional().describe("Page size (default 100, max 500)."),
 });
 
 export const replayWebhookDeliveryInput = z.object({
-  id: z.string().min(1).describe("Webhook id (oswhk_...)"),
+  id: webhookId,
   deliveryId: z.string().min(1).describe("Delivery id (oswhd_...)"),
 });
 
-export const listEventsInput = z.object({
+export const listEventsInput = pageInput.extend({
   type: z.union([z.string(), z.array(z.string())]).optional().describe("Event type filter (repeatable)."),
-  delivered: z.boolean().optional(),
-  cursor: z.string().optional(),
-  limit: z.number().int().min(1).max(500).optional().describe("Page size (default 100, max 500)."),
+  delivered: z.boolean().optional().describe("Only events that were (true) or were not (false) delivered."),
 });
 
-export const listBlocklistsInput = z.object({
-  connectionId: z.number().int().positive().optional(),
-});
-
-export const destinationIdInput = z.object({ id: z.number().int().positive() });
-
-export const listDestinationDeliveriesInput = dateRangeInput.extend({
-  id: z.number().int().positive().describe("Destination id."),
-  status: z.enum(["success", "error"]).optional(),
-});
+export const listBlocklistsInput = z.object({ connectionId: connectionIdFilter });
 
 export const replayDestinationDeliveryInput = z.object({
-  id: z.number().int().positive().describe("Destination id."),
-  deliveryId: z.number().int().positive().describe("Delivery id."),
-});
-
-export const listSourceRequestsInput = listRequestsInput.extend({
-  sourceId: z.number().int().positive(),
-});
-
-export const listSourceSyncsInput = listSyncsInput.extend({
-  sourceId: z.number().int().positive(),
+  id: positiveId("Destination id (from list_destinations)."),
+  deliveryId: positiveId("Delivery id (from list_destination_deliveries or list_deliveries)."),
 });

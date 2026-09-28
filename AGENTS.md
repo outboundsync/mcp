@@ -30,7 +30,7 @@ Do not invent tools for `POST /sources`, connection test, or destination create 
 
 ## Error handling
 
-Errors come back as `isError: true` with a JSON body:
+Errors come back as `isError: true` with a JSON body `{ error: { code, message, status?, retryAfterSeconds?, remediation? } }`. `status` is the upstream HTTP status when there was one — use it to tell a 409 or 404 from a retryable 5xx.
 
 | `code` | Meaning | What to do |
 |---|---|---|
@@ -38,7 +38,7 @@ Errors come back as `isError: true` with a JSON body:
 | `unauthorized` | Key invalid or revoked | Point to the dashboard to verify/rotate the key |
 | `forbidden` | Key valid but API access not enabled, missing `write` scope, or webhook routes need an account-scoped key | Relay the upstream `message`; do not guess |
 | `rate_limited` | Upstream rate limit; includes `retryAfterSeconds` | Wait that long before retrying — do not hammer |
-| `upstream_error` | OutboundSync API 4xx/5xx (including 409 on blocklist resync) | Relay `message`; retry 5xx later |
+| `upstream_error` | OutboundSync API 4xx/5xx (including 409 on blocklist resync), or a non-JSON 2xx body | Relay `message`; retry only when `status` is 5xx |
 
 ## Notes
 
@@ -46,7 +46,7 @@ Errors come back as `isError: true` with a JSON body:
 - Connection-scoped keys see exactly one connection everywhere; that's expected, not an error. They cannot manage platform webhooks.
 - `sources[].url` values contain webhook ingress codes — treat them as secrets, don't echo them into logs or public places unnecessarily.
 - Observability lists are newest-first cursor pages (`data`, `hasMore`, `nextCursor`). Paginate until `hasMore` is false when the user needs a complete window; `limit` caps at 500.
-- `from` / `to` must be full ISO-8601 timestamps (`2026-08-01T00:00:00Z`), not bare dates or relative phrases. Resolve the user's "last 7 days" into concrete timestamps yourself.
+- `from` / `to` must be full ISO-8601 timestamps (`2026-08-01T00:00:00Z`), not bare dates or relative phrases. Resolve the user's "last 7 days" into concrete timestamps yourself. Reversed ranges and spans over 31 days are rejected locally — split longer windows into ≤31-day chunks.
 - The `*_metrics` tools return aggregate counts for a date range. They take no `cursor`, `limit`, or `status` — use the matching `list_*` tool when you need records.
 - `get_contact_outreach` requires at least one of `email` or `profileUrl`.
 - Platform webhook URLs must be `https://` — events carry lead data.

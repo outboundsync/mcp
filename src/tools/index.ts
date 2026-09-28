@@ -3,6 +3,7 @@ import {
   accountMetricsResponse,
   accountStatusResponse,
   blocklistPauseResponse,
+  blocklistIdInput,
   blocklistResyncResponse,
   blocklistsResponse,
   connectionsResponse,
@@ -20,7 +21,6 @@ import {
   eventDetailResponse,
   eventIdInput,
   eventsResponse,
-  idInput,
   listBlocklistsInput,
   listDeliveriesInput,
   listDestinationDeliveriesInput,
@@ -43,6 +43,7 @@ import {
   sourcesResponse,
   syncMetricsInput,
   syncMetricsResponse,
+  syncIdInput,
   syncResource,
   syncRetryResponse,
   syncsResponse,
@@ -166,7 +167,7 @@ export const allTools: ToolDefinition[] = [
     description: "One CRM sync attempt by id.",
     method: "GET",
     path: "/syncs/{id}",
-    inputSchema: idInput,
+    inputSchema: syncIdInput,
     outputSchema: syncResource,
   },
   {
@@ -196,7 +197,7 @@ export const allTools: ToolDefinition[] = [
       WRITE,
     method: "POST",
     path: "/syncs/{id}/retry",
-    inputSchema: idInput,
+    inputSchema: syncIdInput,
     outputSchema: syncRetryResponse,
   },
   {
@@ -283,8 +284,9 @@ export const allTools: ToolDefinition[] = [
       WRITE,
     method: "POST",
     path: "/blocklists/{id}/pause",
-    inputSchema: idInput,
+    inputSchema: blocklistIdInput,
     outputSchema: blocklistPauseResponse,
+    annotations: { idempotentHint: true },
   },
   {
     name: "resync_blocklist",
@@ -294,7 +296,7 @@ export const allTools: ToolDefinition[] = [
       WRITE,
     method: "POST",
     path: "/blocklists/{id}/resync",
-    inputSchema: idInput,
+    inputSchema: blocklistIdInput,
     outputSchema: blocklistResyncResponse,
   },
   {
@@ -337,6 +339,9 @@ export const allTools: ToolDefinition[] = [
     path: "/webhooks/{id}",
     inputSchema: updateWebhookInput,
     outputSchema: webhookEndpointResource,
+    // Explicit, not just the PATCH default: changing url/enabledEvents
+    // irreversibly reroutes where lead data is delivered.
+    annotations: { destructiveHint: true },
   },
   {
     name: "delete_webhook",
@@ -356,6 +361,7 @@ export const allTools: ToolDefinition[] = [
     path: "/webhooks/{id}/rotate-secret",
     inputSchema: webhookIdInput,
     outputSchema: webhookEndpointWithSecret,
+    annotations: { destructiveHint: true },
   },
   {
     name: "test_webhook",

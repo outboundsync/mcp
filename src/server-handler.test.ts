@@ -123,6 +123,32 @@ describe("createMcpHandler dual-era smoke", () => {
     assert.equal(rpc.result?.ttlMs, TOOLS_LIST_TTL_MS);
   });
 
+  it("advertises accurate safety annotations", async () => {
+    const { rpc } = await postModern("tools/list", 6);
+    const tools = rpc.result?.tools as Array<{ name: string; annotations?: Record<string, unknown> }>;
+    const annotations = (name: string) => tools.find((t) => t.name === name)?.annotations;
+
+    assert.deepEqual(annotations("get_me"), { readOnlyHint: true, idempotentHint: true });
+    // destructiveHint defaults to true in the spec, so writes must opt out explicitly.
+    assert.deepEqual(annotations("retry_sync"), {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+    });
+    assert.equal(annotations("update_webhook")?.destructiveHint, true);
+    assert.equal(annotations("delete_webhook")?.destructiveHint, true);
+    assert.equal(annotations("rotate_webhook_secret")?.destructiveHint, true);
+    assert.equal(annotations("pause_blocklist")?.idempotentHint, true);
+
+    for (const tool of tools) {
+      const a = tool.annotations;
+      assert.ok(a && typeof a.readOnlyHint === "boolean", `${tool.name}: readOnlyHint must be set`);
+      if (a.readOnlyHint === false) {
+        assert.equal(typeof a.destructiveHint, "boolean", `${tool.name}: writes must set destructiveHint`);
+      }
+    }
+  });
+
   it("rejects header mismatch with HTTP 400 / -32020", async () => {
     const { status, rpc } = await postModern("tools/list", 3, {
       bodyMethod: "server/discover",

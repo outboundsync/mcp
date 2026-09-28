@@ -74,6 +74,20 @@ describe("apiGet", () => {
     const err = await expectApiError(apiGet("/webhooks", "osapi_x"));
     assert.equal(err.code, "forbidden");
     assert.match(err.message, /account-scoped/);
+    assert.match(err.remediation ?? "", /dashboard/, "remediation should not just repeat the message");
+  });
+
+  it("rejects a 2xx body that is not a JSON object", async () => {
+    for (const make of [
+      () => new Response("<html>maintenance</html>", { status: 200, headers: { "Content-Type": "text/html" } }),
+      () => jsonResponse([1, 2, 3]),
+      () => jsonResponse("just a string"),
+    ]) {
+      stubFetch([make]);
+      const err = await expectApiError(apiGet("/me", "osapi_x"));
+      assert.equal(err.code, "upstream_error");
+      assert.match(err.message, /non-JSON/);
+    }
   });
 
   it("returns { ok: true } on 204", async () => {
