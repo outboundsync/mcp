@@ -1,6 +1,6 @@
 {
   "name": "outboundsync",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "OutboundSync MCP — API v1 pipeline status, prior outreach, observability, and write tools when the key allows.",
   "author": {
     "name": "OutboundSync",
