@@ -128,13 +128,18 @@ describe("createMcpHandler dual-era smoke", () => {
     const tools = rpc.result?.tools as Array<{ name: string; annotations?: Record<string, unknown> }>;
     const annotations = (name: string) => tools.find((t) => t.name === name)?.annotations;
 
-    assert.deepEqual(annotations("get_me"), { readOnlyHint: true, idempotentHint: true });
+    assert.deepEqual(annotations("get_me"), { readOnlyHint: true, idempotentHint: true, openWorldHint: false });
     // destructiveHint defaults to true in the spec, so writes must opt out explicitly.
     assert.deepEqual(annotations("retry_sync"), {
       readOnlyHint: false,
       destructiveHint: false,
       idempotentHint: false,
+      openWorldHint: false,
     });
+    // These writes make OutboundSync POST to a customer-controlled URL.
+    for (const name of ["test_webhook", "replay_webhook_delivery", "replay_destination_delivery"]) {
+      assert.equal(annotations(name)?.openWorldHint, true, name);
+    }
     assert.equal(annotations("update_webhook")?.destructiveHint, true);
     assert.equal(annotations("delete_webhook")?.destructiveHint, true);
     assert.equal(annotations("rotate_webhook_secret")?.destructiveHint, true);
@@ -143,6 +148,7 @@ describe("createMcpHandler dual-era smoke", () => {
     for (const tool of tools) {
       const a = tool.annotations;
       assert.ok(a && typeof a.readOnlyHint === "boolean", `${tool.name}: readOnlyHint must be set`);
+      assert.equal(typeof a.openWorldHint, "boolean", `${tool.name}: openWorldHint must be set`);
       if (a.readOnlyHint === false) {
         assert.equal(typeof a.destructiveHint, "boolean", `${tool.name}: writes must set destructiveHint`);
       }

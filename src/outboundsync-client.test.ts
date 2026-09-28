@@ -198,6 +198,59 @@ describe("apiGet", () => {
     assert.match(err.message, /\/contacts\/outreach/);
   });
 
+  it("maps 400 and 422 to bad_request without retrying, joining validation arrays", async () => {
+    for (const status of [400, 422]) {
+      const state = stubFetch([
+        () => jsonResponse({ message: ["from must be a valid ISO 8601 date string", "to must be a valid ISO 8601 date string"] }, status),
+      ]);
+      const err = await expectApiError(apiGet("/syncs", "osapi_x"));
+      assert.equal(err.code, "bad_request");
+      assert.equal(err.status, status);
+      assert.match(err.message, /from must be .*; to must be/);
+      assert.equal(state.calls, 1);
+    }
+  });
+
+  it("maps 404 to not_found", async () => {
+    stubFetch([() => jsonResponse({ message: "Sync 999999999 not found" }, 404)]);
+    const err = await expectApiError(apiGet("/syncs/999999999", "osapi_x"));
+    assert.equal(err.code, "not_found");
+    assert.equal(err.status, 404);
+    assert.match(err.remediation ?? "", /List the parent resource/);
+  });
+
+  it("maps a request timeout to timeout, not upstream_error", async () => {
+    globalThis.fetch = (async () => {
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    }) as typeof fetch;
+    const err = await expectApiError(
+      apiRequest({ method: "GET", path: "/contacts/outreach", apiKey: "osapi_x", query: { email: "jane@acme.com" } }),
+    );
+    assert.equal(err.code, "timeout");
+    assert.match(err.remediation ?? "", /unknown, not empty/);
+    assert.doesNotMatch(err.message, /jane@acme\.com/);
+  });
+
+  it("tailors 403 remediation to the upstream cause", async () => {
+    const cases: Array<[string, RegExp]> = [
+      ["Platform webhooks are not enabled for this account", /admin or support/],
+      ["Block lists are not enabled for this connection", /plan/],
+      ["This action requires the write scope", /write scope/],
+    ];
+    for (const [message, expected] of cases) {
+      stubFetch([() => jsonResponse({ message }, 403)]);
+      const err = await expectApiError(apiGet("/events", "osapi_x"));
+      assert.equal(err.code, "forbidden");
+      assert.match(err.remediation ?? "", expected, message);
+    }
+  });
+
+  it("explains a non-JSON 2xx as a route that is probably not shipped", async () => {
+    stubFetch([() => new Response("<!doctype html>", { status: 200, headers: { "Content-Type": "text/html" } })]);
+    const err = await expectApiError(apiGet("/blocklists/1/entries", "osapi_x"));
+    assert.match(err.remediation ?? "", /not shipped/);
+  });
+
   it("maps network failures to upstream_error", async () => {
     globalThis.fetch = (async () => {
       throw new Error("ECONNREFUSED");

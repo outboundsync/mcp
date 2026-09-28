@@ -102,3 +102,11 @@ describe("permissiveOutput", () => {
     }
   });
 });
+
+describe("permissive enum descriptions", () => {
+  it("keeps known enum values in the description after widening to string", () => {
+    const schema = permissiveOutput(z.object({ status: z.enum(["ready", "disabled"]) }));
+    assert.match(JSON.stringify(z.toJSONSchema(schema)), /Known values: ready, disabled/);
+    assert.equal(schema.safeParse({ status: "brand_new" }).success, true);
+  });
+});

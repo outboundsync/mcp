@@ -15,10 +15,12 @@ Always call get_me first (auth, key scope, connections). Then:
 - Readiness / paste URLs: get_account_status, list_connections, list_sources
 - Prior outreach on a lead: get_contact_outreach (email and/or LinkedIn/X URL)
 - Volume and debugging: get_account_metrics, list_requests, list_syncs, list_deliveries, list_destinations, list_blocklists, list_reply_relays
-- Platform webhooks (account-scoped key): list_webhooks, list_events
+- Platform webhooks (account-scoped key + platform webhooks enabled): list_webhooks, list_webhook_deliveries, list_events
 - Writes (retry sync, replay delivery, pause/resync blocklist, webhook CRUD) require a key with the write scope. Confirm with the user before mutating.
 
-Date ranges (from/to) must be full ISO-8601 timestamps such as 2026-08-01T00:00:00Z, max 31 days apart — resolve phrases like "last week" into concrete timestamps yourself. The *_metrics tools return aggregate counts only and take no cursor/limit/status.
+Date ranges (from/to) must be full ISO-8601 timestamps such as 2026-08-01T00:00:00Z, max 31 days apart — resolve phrases like "last week" into concrete timestamps yourself. The *_metrics tools return aggregate counts only and take no cursor/limit/status. List tools page with hasMore/nextCursor — keep paging until hasMore is false; a short page does not mean the end.
+
+An error, timeout, or 403 means the answer is unknown — never report it as "none found" or zero.
 
 Do not invent write operations that have no tool (creating sources, destination bindings, or connections). Those API endpoints are not live yet.
 
@@ -45,13 +47,13 @@ const AUTH_REQUIRED = new OutboundSyncApiError(
 function defaultAnnotations(method: HttpMethod): ToolAnnotations {
   switch (method) {
     case "GET":
-      return { readOnlyHint: true, idempotentHint: true };
+      return { readOnlyHint: true, idempotentHint: true, openWorldHint: false };
     case "POST":
-      return { readOnlyHint: false, destructiveHint: false, idempotentHint: false };
+      return { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
     case "PATCH":
-      return { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
+      return { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
     case "DELETE":
-      return { readOnlyHint: false, destructiveHint: true, idempotentHint: true };
+      return { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
     default: {
       const _exhaustive: never = method;
       return _exhaustive;

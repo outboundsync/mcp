@@ -160,3 +160,13 @@ describe("webhook endpoints", () => {
     assert.equal(inputFor("create_webhook").safeParse({ url: "https://x.example/h" }).success, true);
   });
 });
+
+describe("platform webhook page sizes", () => {
+  it("caps list_events and list_webhook_deliveries at the upstream max of 100", () => {
+    assert.equal(inputFor("list_events").safeParse({ limit: 100 }).success, true);
+    assert.equal(inputFor("list_events").safeParse({ limit: 101 }).success, false);
+    assert.equal(inputFor("list_webhook_deliveries").safeParse({ id: "oswhk_x", limit: 101 }).success, false);
+    // Observability lists keep their larger cap.
+    assert.equal(inputFor("list_syncs").safeParse({ from: FROM, to: "2026-08-02T00:00:00Z", limit: 500 }).success, true);
+  });
+});

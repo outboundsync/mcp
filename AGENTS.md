@@ -36,16 +36,19 @@ Errors come back as `isError: true` with a JSON body `{ error: { code, message, 
 |---|---|---|
 | `auth_required` | No API key on the request | Ask the user to configure `Authorization: Bearer osapi_...` |
 | `unauthorized` | Key invalid or revoked | Point to the dashboard to verify/rotate the key |
-| `forbidden` | Key valid but API access not enabled, missing `write` scope, or webhook routes need an account-scoped key | Relay the upstream `message`; do not guess |
+| `forbidden` | Key valid but API access not enabled, missing `write` scope, webhook routes need an account-scoped key, or platform webhooks are off (`canUseWebhooks` — also blocks `list_events` / `get_event`) | Relay the upstream `message` and the cause-specific `remediation`; do not guess |
 | `rate_limited` | Upstream rate limit; includes `retryAfterSeconds` | Wait that long before retrying — do not hammer |
-| `upstream_error` | OutboundSync API 4xx/5xx (including 409 on blocklist resync), or a non-JSON 2xx body | Relay `message`; retry only when `status` is 5xx |
+| `bad_request` | Upstream 400/422 — invalid arguments; `message` joins every validation error | Fix the named arguments; retrying unchanged fails the same way |
+| `not_found` | Upstream 404 — the id does not exist or is outside this key's access | List the parent resource for a valid id |
+| `timeout` | The API did not answer within the ~30s budget (slowest: `/contacts/outreach`, `/account/metrics`) | Treat the result as **unknown, not empty**; retry once or narrow the date range |
+| `upstream_error` | Any other upstream 4xx/5xx (including 409 on blocklist resync), a network failure, or a non-JSON 2xx body (usually an unshipped route) | Relay `message`; retry only when `status` is 5xx |
 
 ## Notes
 
 - Data is point-in-time and DB-derived; `checkedAt` on account status tells you when.
 - Connection-scoped keys see exactly one connection everywhere; that's expected, not an error. They cannot manage platform webhooks.
 - `sources[].url` values contain webhook ingress codes — treat them as secrets, don't echo them into logs or public places unnecessarily.
-- Observability lists are newest-first cursor pages (`data`, `hasMore`, `nextCursor`). Paginate until `hasMore` is false when the user needs a complete window; `limit` caps at 500.
+- Observability lists are newest-first cursor pages (`data`, `hasMore`, `nextCursor`). Paginate until `hasMore` is false when the user needs a complete window — never stop on a short page. `limit` caps at 500, except `list_events` and `list_webhook_deliveries` (default 25, max 100).
 - `from` / `to` must be full ISO-8601 timestamps (`2026-08-01T00:00:00Z`), not bare dates or relative phrases. Resolve the user's "last 7 days" into concrete timestamps yourself. Reversed ranges and spans over 31 days are rejected locally — split longer windows into ≤31-day chunks.
 - The `*_metrics` tools return aggregate counts for a date range. They take no `cursor`, `limit`, or `status` — use the matching `list_*` tool when you need records.
 - `get_contact_outreach` requires at least one of `email` or `profileUrl`.

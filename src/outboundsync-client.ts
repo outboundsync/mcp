@@ -48,6 +48,29 @@ async function readBody(res: Response): Promise<unknown> {
   }
 }
 
+// Each 403 cause has a different fix; match the upstream message so the model
+// relays the right one instead of a generic list.
+function forbiddenRemediation(detail: string | undefined): string {
+  const text = detail ?? "";
+  if (/account-scoped/i.test(text)) {
+    return "Create an account-scoped API key in the OutboundSync dashboard (https://app.outboundsync.com); connection-scoped keys cannot manage platform webhooks.";
+  }
+  if (/platform webhooks are not enabled/i.test(text)) {
+    return "Platform webhooks (Sync Monitoring) are not enabled for this account. Ask an OutboundSync admin or support to enable them; there is no API call for this.";
+  }
+  if (/block ?lists are not enabled/i.test(text)) {
+    return "Block lists are not enabled for this connection's plan. Enable them in the OutboundSync dashboard before resyncing.";
+  }
+  if (/write/i.test(text)) {
+    return "This tool needs an API key with the write scope. Create one in the OutboundSync dashboard (https://app.outboundsync.com).";
+  }
+  return "Enable API access for at least one connection in the OutboundSync dashboard at https://app.outboundsync.com. Write tools also require a key with the write scope; webhook management requires an account-scoped key.";
+}
+
+function isTimeout(err: unknown): boolean {
+  return err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+}
+
 export interface ApiRequestOptions {
   method: HttpMethod;
   path: string;
@@ -84,6 +107,15 @@ export async function apiRequest(options: ApiRequestOptions): Promise<unknown> {
         signal: AbortSignal.timeout(Math.max(1, Math.min(REQUEST_TIMEOUT_MS, remainingBudget))),
       });
     } catch (err) {
+      if (isTimeout(err)) {
+        throw new OutboundSyncApiError(
+          "timeout",
+          `The OutboundSync API did not answer ${method} ${path} in time.`,
+          undefined,
+          undefined,
+          "Treat the result as unknown, not empty. Retry once; for date-range tools, narrow the range. /contacts/outreach and /account/metrics are the slowest routes.",
+        );
+      }
       throw new OutboundSyncApiError(
         "upstream_error",
         `Could not reach the OutboundSync API at ${safeUrl}: ${err instanceof Error ? err.message : String(err)}`,
@@ -102,6 +134,8 @@ export async function apiRequest(options: ApiRequestOptions): Promise<unknown> {
           "upstream_error",
           `OutboundSync API returned a non-JSON response for ${method} ${path}.`,
           res.status,
+          undefined,
+          "Unknown /api/v1 routes currently answer 200 with the dashboard's HTML, so this route is probably not shipped. Do not retry; use a tool from tools/list.",
         );
       }
       return parsed;
@@ -126,7 +160,7 @@ export async function apiRequest(options: ApiRequestOptions): Promise<unknown> {
         detail ?? "API access is not enabled for this account.",
         403,
         undefined,
-        "Enable API access for at least one connection in the OutboundSync dashboard at https://app.outboundsync.com. Write tools also require a key with the write scope; webhook management requires an account-scoped key.",
+        forbiddenRemediation(detail),
       );
     }
 
@@ -158,6 +192,26 @@ export async function apiRequest(options: ApiRequestOptions): Promise<unknown> {
       retried5xx = true;
       await sleep(1000);
       continue;
+    }
+
+    if (res.status === 400 || res.status === 422) {
+      throw new OutboundSyncApiError(
+        "bad_request",
+        detail ?? `OutboundSync API rejected the ${method} ${path} request.`,
+        res.status,
+        undefined,
+        "Fix the arguments named in the message and call again; retrying unchanged will fail the same way.",
+      );
+    }
+
+    if (res.status === 404) {
+      throw new OutboundSyncApiError(
+        "not_found",
+        detail ?? `Not found: ${method} ${path}.`,
+        404,
+        undefined,
+        "The id does not exist or is outside this key's access. List the parent resource to find a valid id.",
+      );
     }
 
     throw new OutboundSyncApiError(

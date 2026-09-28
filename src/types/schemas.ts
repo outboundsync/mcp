@@ -34,6 +34,13 @@ const pageInput = z.object({
   limit: z.number().int().min(1).max(500).optional().describe("Page size (default 100, max 500)."),
 });
 
+// Platform webhook deliveries and events page smaller upstream (OpenAPI:
+// default 25, max 100) than the observability lists.
+const webhookPageInput = z.object({
+  cursor: z.string().optional().describe("Opaque nextCursor from the previous page."),
+  limit: z.number().int().min(1).max(100).optional().describe("Page size (default 25, max 100)."),
+});
+
 // Metrics endpoints return aggregate counts: no paging, no status filter.
 // Verified against GET /destinations/{id}/deliveries/metrics in the v1 OpenAPI spec.
 export const dateRangeOnlyInput = z.object({
@@ -83,10 +90,18 @@ const link = z.object({
   description: z.string(),
 });
 
-// code is a plain string (not BlockerCode/WarningCode) so new upstream codes
-// don't fail validation; known codes are documented in types/api.ts.
+// Blocker and warning codes share one field. permissiveOutput widens the enum
+// to a string, so a code the API adds later still validates; the known codes
+// stay in the tool's output schema description (see types/api.ts).
 export const issueDetail = z.object({
-  code: z.string(),
+  code: z.enum([
+    "crm_disconnected",
+    "sync_not_enabled",
+    "no_sources",
+    "destinations_not_configured",
+    "blocklists_not_configured",
+    "blocklists_error",
+  ]),
   connectionId: z.number(),
   crm: z.string(),
   message: z.string(),
@@ -582,7 +597,7 @@ export const updateWebhookInput = z.object({
   isActive: z.boolean().optional().describe("false pauses delivery without deleting the endpoint."),
 });
 
-export const listWebhookDeliveriesInput = pageInput.extend({
+export const listWebhookDeliveriesInput = webhookPageInput.extend({
   id: webhookId,
   status: z.enum(["PENDING", "SUCCEEDED", "FAILED", "DEAD"]).optional(),
 });
@@ -592,7 +607,7 @@ export const replayWebhookDeliveryInput = z.object({
   deliveryId: z.string().min(1).describe("Delivery id (oswhd_...)"),
 });
 
-export const listEventsInput = pageInput.extend({
+export const listEventsInput = webhookPageInput.extend({
   type: z.union([z.string(), z.array(z.string())]).optional().describe("Event type filter (repeatable)."),
   delivered: z.boolean().optional().describe("Only events that were (true) or were not (false) delivered."),
 });
