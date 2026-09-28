@@ -44,9 +44,12 @@ function loosen(schema: z.ZodType): z.ZodType {
       return loosen(def.innerType as z.ZodType);
     case "union":
       return z.union((def.options as z.ZodType[]).map(loosen) as [z.ZodType, z.ZodType]);
-    case "enum":
-      // A value the API adds tomorrow must not break the tool today.
-      return z.string();
+    case "enum": {
+      // A value the API adds tomorrow must not break the tool today — but keep
+      // the known values visible to the model, which reads them to branch.
+      const values = Object.values(def.entries as Record<string, string>);
+      return z.string().describe(`Known values: ${values.join(", ")}. New values may appear.`);
+    }
     default:
       return schema;
   }

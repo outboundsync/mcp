@@ -60,6 +60,11 @@ const WRITE =
   " Requires an API key with the write scope. 403 if the key is read-only.";
 const ACCOUNT_WEBHOOKS =
   " Requires an account-scoped key (not connection-scoped) and platform webhooks enabled (canUseWebhooks).";
+const EVENTS_ACCESS =
+  " Requires platform webhooks enabled (canUseWebhooks); 403 otherwise. Connection-scoped keys only see their connection's events plus account-level events.";
+const CONNECTION_SCOPED_OK = " Connection-scoped keys can call this.";
+// These writes make OutboundSync POST to a customer-controlled URL.
+const DELIVERS_EXTERNALLY = { openWorldHint: true } as const;
 
 export const allTools: ToolDefinition[] = [
   {
@@ -194,7 +199,8 @@ export const allTools: ToolDefinition[] = [
     title: "Retry a failed CRM sync",
     description:
       "Queue a new CRM sync attempt from a failed one (HubSpot/Salesforce only; Error-eligible). Original attempt is preserved." +
-      WRITE,
+      WRITE +
+      CONNECTION_SCOPED_OK,
     method: "POST",
     path: "/syncs/{id}/retry",
     inputSchema: syncIdInput,
@@ -241,11 +247,12 @@ export const allTools: ToolDefinition[] = [
   {
     name: "replay_destination_delivery",
     title: "Replay a destination delivery",
-    description: "Re-queue an outbound delivery to a forwarding URL." + WRITE,
+    description: "Re-queue an outbound delivery to a forwarding URL." + WRITE + CONNECTION_SCOPED_OK,
     method: "POST",
     path: "/destinations/{id}/deliveries/{deliveryId}/replay",
     inputSchema: replayDestinationDeliveryInput,
     outputSchema: destinationDeliveryReplayResponse,
+    annotations: DELIVERS_EXTERNALLY,
   },
   {
     name: "list_deliveries",
@@ -346,7 +353,10 @@ export const allTools: ToolDefinition[] = [
   {
     name: "delete_webhook",
     title: "Delete a platform webhook",
-    description: "Permanently delete a platform webhook endpoint." + WRITE + ACCOUNT_WEBHOOKS,
+    description:
+      "Delete a platform webhook endpoint. The API soft-deletes it: it stops receiving deliveries at once and cannot be restored through the API (set isActive=false via update_webhook to pause instead)." +
+      WRITE +
+      ACCOUNT_WEBHOOKS,
     method: "DELETE",
     path: "/webhooks/{id}",
     inputSchema: webhookIdInput,
@@ -366,16 +376,22 @@ export const allTools: ToolDefinition[] = [
   {
     name: "test_webhook",
     title: "Send a test ping to a webhook",
-    description: "Deliver a test.ping event to verify the endpoint. Returns eventId." + WRITE + ACCOUNT_WEBHOOKS,
+    description:
+      "Queue a test.ping event to verify the endpoint. Returns eventId (202); a 502 means it could not be queued — retry." +
+      WRITE +
+      ACCOUNT_WEBHOOKS,
     method: "POST",
     path: "/webhooks/{id}/test",
     inputSchema: webhookIdInput,
     outputSchema: webhookTestResponse,
+    annotations: DELIVERS_EXTERNALLY,
   },
   {
     name: "list_webhook_deliveries",
     title: "List deliveries for a platform webhook",
-    description: "Delivery attempts for one platform webhook. Optional status, cursor, limit." + ACCOUNT_WEBHOOKS,
+    description:
+      "Delivery attempts for one platform webhook, newest first. Optional status (PENDING | SUCCEEDED | FAILED | DEAD), cursor, limit (default 25, max 100)." +
+      ACCOUNT_WEBHOOKS,
     method: "GET",
     path: "/webhooks/{id}/deliveries",
     inputSchema: listWebhookDeliveriesInput,
@@ -389,12 +405,14 @@ export const allTools: ToolDefinition[] = [
     path: "/webhooks/{id}/deliveries/{deliveryId}/replay",
     inputSchema: replayWebhookDeliveryInput,
     outputSchema: platformEventDeliveryResource,
+    annotations: DELIVERS_EXTERNALLY,
   },
   {
     name: "list_events",
     title: "List platform events",
     description:
-      "Queryable OutboundSync platform event log (osevt_...). Optional type[] filter, delivered boolean, cursor, limit. Connection-scoped keys only see their connection's events plus account-level events.",
+      "Queryable OutboundSync platform event log (osevt_...), newest first. Optional type[] filter, delivered boolean (true = at least one delivery SUCCEEDED), cursor, limit (default 25, max 100)." +
+      EVENTS_ACCESS,
     method: "GET",
     path: "/events",
     inputSchema: listEventsInput,
@@ -403,7 +421,7 @@ export const allTools: ToolDefinition[] = [
   {
     name: "get_event",
     title: "Get a platform event",
-    description: "One platform event (osevt_...) including its delivery attempts.",
+    description: "One platform event (osevt_...) including its delivery attempts." + EVENTS_ACCESS,
     method: "GET",
     path: "/events/{id}",
     inputSchema: eventIdInput,

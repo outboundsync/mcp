@@ -3,6 +3,9 @@ export type ApiErrorCode =
   | "unauthorized"
   | "forbidden"
   | "rate_limited"
+  | "bad_request"
+  | "not_found"
+  | "timeout"
   | "upstream_error";
 
 export class OutboundSyncApiError extends Error {
