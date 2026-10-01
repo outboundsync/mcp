@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
- * On PRs: shippable diffs must bump package.json CalVer (or legacy → CalVer).
+ * Legacy PR check: shippable diffs used to require a manual CalVer bump.
+ * Releases are automated on merge to main (see calver-release-gate.mjs).
+ * Kept for local debugging; CI no longer runs this script.
  */
 import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -87,18 +89,18 @@ function main() {
   const headVersion = JSON.parse(readFileSync("package.json", "utf8")).version;
 
   if (compareVersion(headVersion, baseVersion) <= 0) {
-    console.error("Shippable files changed but release version was not bumped.");
-    console.error(`  base (${base}): ${baseVersion}`);
-    console.error(`  HEAD: ${headVersion}`);
-    console.error("  Run: npm run release:apply — then commit the version bump.");
-    console.error("  Shippable paths touched:");
-    for (const f of shippable) console.error(`    ${f}`);
-    process.exit(1);
+    console.log(
+      `Shippable paths changed (${shippable.length}); version still ${headVersion} on branch.`,
+    );
+    console.log("  OK — merge to main; Release (CalVer) will bump and tag after CI.");
+    for (const f of shippable) console.log(`    ${f}`);
+    return;
   }
 
   console.log(
-    `Shippable changes OK — version ${baseVersion} → ${headVersion} (${shippable.length} path(s)).`,
+    `Shippable changes with manual version bump ${baseVersion} → ${headVersion} (${shippable.length} path(s)).`,
   );
+  console.log("  Prefer omitting version bumps in PRs; automation bumps on main after merge.");
 }
 
 main();

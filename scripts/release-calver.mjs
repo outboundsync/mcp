@@ -201,7 +201,9 @@ function main() {
 
   console.log(`\nApplied version ${next} to release artifacts.`);
   console.log(`Commit with: chore(release): ${next}`);
-  console.log(`After merge to main, CI will tag v${next} and create a GitHub Release.`);
+  console.log(
+    `On main, Release (CalVer) commits this bump, tags v${next}, and opens a GitHub Release after CI.`,
+  );
   console.log(`Then deploy: fly deploy (https://mcp.outboundsync.com/health should show ${next})`);
 }
 

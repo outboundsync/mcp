@@ -18,9 +18,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check:versions
-      - name: Shippable changes require version bump (PRs)
-        if: github.event_name == 'pull_request'
-        run: npm run check:shippable-version -- --base origin/${{ github.base_ref }}
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
