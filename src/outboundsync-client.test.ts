@@ -74,7 +74,7 @@ describe("apiGet", () => {
     const err = await expectApiError(apiGet("/webhooks", "osapi_x"));
     assert.equal(err.code, "forbidden");
     assert.match(err.message, /account-scoped/);
-    assert.match(err.remediation ?? "", /dashboard/, "remediation should not just repeat the message");
+    assert.match(err.remediation ?? "", /Platform access → API keys/, "remediation should not just repeat the message");
   });
 
   it("rejects a 2xx body that is not a JSON object", async () => {
@@ -250,7 +250,8 @@ describe("apiGet", () => {
     const cases: Array<[string, RegExp]> = [
       ["Platform webhooks are not enabled for this account", /admin or support/],
       ["Block lists are not enabled for this connection", /plan/],
-      ["This action requires the write scope", /write scope/],
+      ["This action requires the write scope", /ask OutboundSync support to issue a write-scoped key/],
+      ["API access is not enabled for this account", /ask OutboundSync support to enable it/],
     ];
     for (const [message, expected] of cases) {
       stubFetch([() => jsonResponse({ message }, 403)]);

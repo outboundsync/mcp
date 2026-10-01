@@ -4,6 +4,8 @@ import { OutboundSyncApiError } from "./errors.js";
 import { VERSION } from "./version.js";
 
 const DEFAULT_BASE_URL = "https://app.outboundsync.com/api/v1";
+// Dashboard: Platform access → API keys (osapi_ keys only; SEP secrets live under External API keys).
+const API_KEYS_URL = "https://app.outboundsync.com/admin/dashboard/api-keys";
 const REQUEST_TIMEOUT_MS = 30_000;
 // Overall budget across all attempts for one logical call — not per-attempt.
 const RETRY_BUDGET_MS = 30_000;
@@ -53,7 +55,7 @@ async function readBody(res: Response): Promise<unknown> {
 function forbiddenRemediation(detail: string | undefined): string {
   const text = detail ?? "";
   if (/account-scoped/i.test(text)) {
-    return "Create an account-scoped API key in the OutboundSync dashboard (https://app.outboundsync.com); connection-scoped keys cannot manage platform webhooks.";
+    return `Create an account-scoped key under Platform access → API keys (${API_KEYS_URL}); connection-scoped keys cannot manage platform webhooks.`;
   }
   if (/platform webhooks are not enabled/i.test(text)) {
     return "Platform webhooks (Sync Monitoring) are not enabled for this account. Ask an OutboundSync admin or support to enable them; there is no API call for this.";
@@ -62,9 +64,9 @@ function forbiddenRemediation(detail: string | undefined): string {
     return "Block lists are not enabled for this connection's plan. Enable them in the OutboundSync dashboard before resyncing.";
   }
   if (/write/i.test(text)) {
-    return "This tool needs an API key with the write scope. Create one in the OutboundSync dashboard (https://app.outboundsync.com).";
+    return "This tool needs an API key with the write scope. Keys created under Platform access → API keys are read-only; ask OutboundSync support to issue a write-scoped key.";
   }
-  return "Enable API access for at least one connection in the OutboundSync dashboard at https://app.outboundsync.com. Write tools also require a key with the write scope; webhook management requires an account-scoped key.";
+  return "If API access is not enabled for any connection on this account, ask OutboundSync support to enable it; there is no API call for this. Write tools also require a key with the write scope; webhook management requires an account-scoped key.";
 }
 
 function isTimeout(err: unknown): boolean {
@@ -151,7 +153,7 @@ export async function apiRequest(options: ApiRequestOptions): Promise<unknown> {
         detail ?? "Invalid API key.",
         401,
         undefined,
-        "Verify the key (osapi_...) in the OutboundSync dashboard at https://app.outboundsync.com and that it has not been revoked.",
+        `Verify the key (osapi_...) under Platform access → API keys (${API_KEYS_URL}) and that it has not been revoked.`,
       );
     }
 
