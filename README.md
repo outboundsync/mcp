@@ -115,7 +115,7 @@ Requests that fail to parse (oversized or malformed bodies) and unknown routes a
 
 Tool errors return `isError: true` with a machine-readable body: `auth_required`, `unauthorized`, `forbidden` (remediation matches the cause: key scope, account-scoped key, or platform webhooks off), `rate_limited` (includes `retryAfterSeconds`), `bad_request` (400/422), `not_found` (404), `timeout`, or `upstream_error`. Every error carries the upstream HTTP `status` when there was one. Retries use an overall ~30s budget per call — a 429 whose `Retry-After` exceeds the remaining budget returns immediately instead of hanging.
 
-**5xx responses are retried on `GET` only.** A 5xx can arrive after the API has already committed a write, so retrying a `POST`/`PATCH`/`DELETE` would risk double-queuing a CRM sync or creating a duplicate webhook endpoint. 429s are retried on every method (a 429 means the request was not processed).
+**5xx responses are retried on `GET` only.** A 5xx can arrive after the API has already committed a write, so retrying a `POST`/`PATCH`/`DELETE` would risk double-queuing a CRM sync or creating a duplicate webhook endpoint. A `504` is never retried: it means the API already spent its 20s query budget, so the agent should narrow `from`/`to` or pass `connectionId` instead. 429s are retried on every method (a 429 means the request was not processed).
 
 Output schemas are deliberately permissive (see [src/types/permissive.ts](src/types/permissive.ts)): they document the response shape for the model, but an added, removed, or retyped upstream field degrades to pass-through rather than causing the SDK to discard the payload.
 

@@ -39,9 +39,9 @@ Errors come back as `isError: true` with a JSON body `{ error: { code, message, 
 | `forbidden` | Key valid but API access not enabled, missing `write` scope, webhook routes need an account-scoped key, or platform webhooks are off (`canUseWebhooks` — also blocks `list_events` / `get_event`) | Relay the upstream `message` and the cause-specific `remediation`; do not guess |
 | `rate_limited` | Upstream rate limit; includes `retryAfterSeconds` | Wait that long before retrying — do not hammer |
 | `bad_request` | Upstream 400/422 — invalid arguments; `message` joins every validation error | Fix the named arguments; retrying unchanged fails the same way |
-| `not_found` | Upstream 404 — the id does not exist or is outside this key's access | List the parent resource for a valid id |
+| `not_found` | Upstream 404 — the id does not exist or is outside this key's access, or the route is not shipped (`Cannot GET …`) | List the parent resource for a valid id; never retry an unshipped route |
 | `timeout` | The API did not answer within the ~30s budget (slowest: `/contacts/outreach`, `/account/metrics`) | Treat the result as **unknown, not empty**; retry once or narrow the date range |
-| `upstream_error` | Any other upstream 4xx/5xx (including 409 on blocklist resync), a network failure, or a non-JSON 2xx body (usually an unshipped route) | Relay `message`; retry only when `status` is 5xx |
+| `upstream_error` | Any other upstream 4xx/5xx (including 409 on blocklist resync, and 504 when a heavy read hits the API's 20s query limit), a network failure, or a non-JSON 2xx body (the hosting layer answering during a deploy or incident) | Relay `message`; retry only when `status` is 5xx — on 504, narrow `from`/`to` or pass `connectionId` first |
 
 ## Notes
 

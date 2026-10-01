@@ -163,6 +163,21 @@ describe("apiGet", () => {
     assert.equal(state.calls, 2);
   });
 
+  it("returns a 504 query-limit error without retrying", async () => {
+    const body = {
+      statusCode: 504,
+      error: "Gateway Timeout",
+      message: "Request exceeded the 20s query time limit. Narrow the from/to window or pass connectionId.",
+    };
+    const state = stubFetch([() => jsonResponse(body, 504)]);
+    const err = await expectApiError(apiGet("/syncs/metrics", "osapi_x"));
+    assert.equal(err.code, "upstream_error");
+    assert.equal(err.status, 504);
+    assert.match(err.message, /20s query time limit/);
+    assert.match(err.remediation ?? "", /connectionId/);
+    assert.equal(state.calls, 1);
+  });
+
   // A 5xx can arrive after the API already committed the write. Retrying then
   // double-queues a CRM sync or creates a second webhook endpoint.
   it("does not retry a 5xx on non-idempotent methods", async () => {
@@ -245,9 +260,23 @@ describe("apiGet", () => {
     }
   });
 
-  it("explains a non-JSON 2xx as a route that is probably not shipped", async () => {
+  it("explains a non-JSON 2xx as a transient hosting-layer response, not an unshipped route", async () => {
     stubFetch([() => new Response("<!doctype html>", { status: 200, headers: { "Content-Type": "text/html" } })]);
+    const err = await expectApiError(apiGet("/me", "osapi_x"));
+    assert.equal(err.code, "upstream_error");
+    assert.match(err.remediation ?? "", /hosting layer/);
+    assert.match(err.remediation ?? "", /retry/);
+    assert.doesNotMatch(err.remediation ?? "", /not shipped/);
+  });
+
+  it("maps an unshipped route's JSON 404 to not_found", async () => {
+    stubFetch([
+      () => jsonResponse({ statusCode: 404, error: "Not Found", message: "Cannot GET /api/v1/blocklists/1/entries" }, 404),
+    ]);
     const err = await expectApiError(apiGet("/blocklists/1/entries", "osapi_x"));
+    assert.equal(err.code, "not_found");
+    assert.equal(err.status, 404);
+    assert.match(err.message, /Cannot GET/);
     assert.match(err.remediation ?? "", /not shipped/);
   });
 
