@@ -1,6 +1,6 @@
 {
   "name": "outboundsync-mcp",
-  "version": "2026.10.01.1",
+  "version": "2026.10.01.2",
   "description": "OutboundSync MCP server — tools over the live OutboundSync API v1",
   "main": "dist/server.js",
   "private": true,

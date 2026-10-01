@@ -2,6 +2,20 @@
 
 <!-- calver-releases -->
 
+## 2026.10.01.2 — 2026-10-01
+
+### Fixes
+
+- Point key remediations at Platform access → API keys (OS-1378)
+- calver gate diff from empty tree when no prior tag
+
+### Other
+
+- Merge pull request #11 from outboundsync/harris/os-1378-platform-access-remediations
+- Merge pull request #10 from outboundsync/cursor/auto-calver-release-3375
+- ci: automate CalVer bump and release on main after CI
+
+
 ## 2026.10.01.1 — 2026-10-01
 
 ### Features
