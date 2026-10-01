@@ -126,16 +126,17 @@ export async function apiRequest(options: ApiRequestOptions): Promise<unknown> {
       if (res.status === 204 || res.status === 205) return { ok: true };
       const parsed = await readBody(res);
       if (parsed === undefined) return { ok: true };
-      // Every v1 route answers with a JSON object. Anything else (an HTML page
-      // from a proxy, a bare string) cannot be structuredContent — fail loudly
-      // rather than hand the model garbage.
+      // Every v1 route answers with a JSON object, and unknown routes are a JSON
+      // 404 (OS-1603). Anything else (an HTML page from the hosting layer during a
+      // deploy or incident, a bare string) cannot be structuredContent — fail
+      // loudly rather than hand the model garbage.
       if (!isPlainObject(parsed)) {
         throw new OutboundSyncApiError(
           "upstream_error",
           `OutboundSync API returned a non-JSON response for ${method} ${path}.`,
           res.status,
           undefined,
-          "Unknown /api/v1 routes currently answer 200 with the dashboard's HTML, so this route is probably not shipped. Do not retry; use a tool from tools/list.",
+          "The hosting layer answered instead of the API, which happens briefly during a deploy or incident. Treat the result as unknown, not empty, and retry shortly.",
         );
       }
       return parsed;
@@ -210,7 +211,17 @@ export async function apiRequest(options: ApiRequestOptions): Promise<unknown> {
         detail ?? `Not found: ${method} ${path}.`,
         404,
         undefined,
-        "The id does not exist or is outside this key's access. List the parent resource to find a valid id.",
+        "The id does not exist or is outside this key's access, or the route is not shipped (\"Cannot GET …\"). List the parent resource to find a valid id; do not retry an unshipped route.",
+      );
+    }
+
+    if (res.status === 504) {
+      throw new OutboundSyncApiError(
+        "upstream_error",
+        detail ?? `OutboundSync API exceeded its query time limit for ${method} ${path}.`,
+        504,
+        undefined,
+        "The API cancelled the query at its 20s limit; nothing was written. Treat the result as unknown, not empty. Narrow from/to or pass connectionId, then retry.",
       );
     }
 
