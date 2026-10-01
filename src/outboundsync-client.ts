@@ -183,9 +183,12 @@ export async function apiRequest(options: ApiRequestOptions): Promise<unknown> {
     }
 
     // GET only: a 5xx can arrive after the API already committed a write, so
-    // retrying POST/PATCH/DELETE risks duplicating it.
+    // retrying POST/PATCH/DELETE risks duplicating it. Never a 504: the API
+    // already spent its 20s query budget, so the same window would time out
+    // again and the retry would usually run into our own timeout instead.
     if (
       res.status >= 500 &&
+      res.status !== 504 &&
       method === "GET" &&
       !retried5xx &&
       Date.now() - startedAt + 1000 <= RETRY_BUDGET_MS

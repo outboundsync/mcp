@@ -163,7 +163,7 @@ describe("apiGet", () => {
     assert.equal(state.calls, 2);
   });
 
-  it("explains a persistent 504 as the API's query time limit", async () => {
+  it("returns a 504 query-limit error without retrying", async () => {
     const body = {
       statusCode: 504,
       error: "Gateway Timeout",
@@ -175,7 +175,7 @@ describe("apiGet", () => {
     assert.equal(err.status, 504);
     assert.match(err.message, /20s query time limit/);
     assert.match(err.remediation ?? "", /connectionId/);
-    assert.equal(state.calls, 2);
+    assert.equal(state.calls, 1);
   });
 
   // A 5xx can arrive after the API already committed the write. Retrying then
