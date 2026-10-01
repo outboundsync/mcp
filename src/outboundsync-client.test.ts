@@ -53,7 +53,7 @@ describe("apiGet", () => {
     }) as typeof fetch;
     await apiGet("/me", "osapi_x");
     assert.equal(seen["Authorization"], "Bearer osapi_x");
-    assert.match(seen["User-Agent"] ?? "", /^outboundsync-mcp\/\d+\.\d+\.\d+$/);
+    assert.match(seen["User-Agent"] ?? "", /^outboundsync-mcp\/\d+\.\d+\.\d+(\.\d+)?$/);
   });
 
   it("maps 401 to unauthorized without retrying", async () => {

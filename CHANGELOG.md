@@ -1,0 +1,32 @@
+# Changelog
+
+<!-- calver-releases -->
+
+## 2026.10.01.1 — 2026-10-01
+
+### Features
+
+- OutboundSync MCP server v0.3.0
+
+### Other
+
+- Align error remediation with the API's JSON 404 and 504 responses (#8)
+- Merge pull request #7 from outboundsync/harris/contract-accuracy
+- Align MCP tool contracts with API v1: limits, annotations, errors.
+- Merge pull request #6 from outboundsync/harris/release-0.4.0
+- Release 0.4.0.
+- Merge pull request #5 from outboundsync/harris/mcp-tightening
+- Pin update_webhook as destructive explicitly.
+- Document the upstream source of the 31-day range limit.
+- Tighten tool annotations, error payloads, and input validation.
+- Merge pull request #4 from outboundsync/harris/readme-product-vs-website-mcp
+- Clarify this repo is the product MCP, not the website's public site MCP.
+- Merge pull request #3 from outboundsync/harris/mcp-docs-promotion
+- Point MCP discovery docs at the new /docs/mcp/ section.
+- Merge pull request #2 from outboundsync/harris/honest-agent-discovery
+- Serve MCP Server Card and Bearer-only OAuth PRM on the MCP host.
+- Merge pull request #1 from outboundsync/harris/os-754-listing-kit
+- Point listing kit at the MCP setup docs and mark stand-up complete.
+- Add Fly.io config for always-on iad deploy.
+
+

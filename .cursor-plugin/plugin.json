@@ -1,6 +1,6 @@
 {
   "name": "outboundsync",
-  "version": "0.4.0",
+  "version": "2026.10.01.1",
   "description": "OutboundSync MCP — API v1 pipeline status, prior outreach, observability, and write tools when the key allows.",
   "author": {
     "name": "OutboundSync",
@@ -8,7 +8,15 @@
   },
   "homepage": "https://outboundsync.com",
   "repository": "https://github.com/outboundsync/mcp",
-  "keywords": ["mcp", "outboundsync", "crm", "hubspot", "salesforce", "instantly", "smartlead"],
+  "keywords": [
+    "mcp",
+    "outboundsync",
+    "crm",
+    "hubspot",
+    "salesforce",
+    "instantly",
+    "smartlead"
+  ],
   "variables": {
     "type": "object",
     "properties": {
@@ -18,6 +26,8 @@
         "description": "Bearer token from the OutboundSync dashboard (osapi_...). Read tools include source paste URLs; write tools require a key with write scope."
       }
     },
-    "required": ["OUTBOUNDSYNC_API_KEY"]
+    "required": [
+      "OUTBOUNDSYNC_API_KEY"
+    ]
   }
 }

@@ -70,7 +70,8 @@ npm run dev          # tsx watch src/server.ts (port 3000, override with PORT)
 npm test             # node:test via tsx (auth, retry budget, schemas, dual-era handler)
 npm run typecheck    # tsc --noEmit (includes tests)
 npm run build        # tsc -> dist/ (tests excluded)
-npm run check:versions  # package.json / server.json / plugin.json agree
+npm run check:versions  # package.json / server.json / plugin.json / lockfile agree
+npm run release         # dry-run next CalVer; release:apply writes bumps + CHANGELOG
 npm start            # node dist/server.js
 ```
 
@@ -97,6 +98,19 @@ Environment variables:
 | `NODE_ENV` | — | `production` enables Host/Origin allowlists on `/mcp` for `mcp.outboundsync.com` and disables the env-key fallback |
 
 ## Deployment
+
+### Versioning
+
+Releases use **calendar versioning** `YYYY.MM.DD.N` (UTC date + daily sequence). The Fly image bakes in `package.json`’s `version`; `GET /health` and the MCP discovery card report that value.
+
+**Hard rule:** any PR that changes shippable code must bump the version (`npm run release:apply`) before merge. CI enforces `check:versions` and, on pull requests, `check:shippable-version`. After merge to `main`, the Release (CalVer) workflow tags `v<version>` when CI is green. Deploy is still manual:
+
+```bash
+fly deploy
+curl -sS https://mcp.outboundsync.com/health | jq .version
+```
+
+See [CHANGELOG.md](CHANGELOG.md) and [AGENTS.md](AGENTS.md) for the full release workflow.
 
 ```bash
 docker build -t outboundsync-mcp .
