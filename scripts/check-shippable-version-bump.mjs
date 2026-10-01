@@ -29,11 +29,17 @@ function parseArgs() {
 
 function changedFiles(base) {
   try {
-    run(`git fetch origin main --depth=1 2>/dev/null || true`);
+    run(`git fetch origin ${base.replace(/^origin\//, "")} --depth=1 2>/dev/null || true`);
   } catch {
     // local-only
   }
-  const out = run(`git diff --name-only ${base}...HEAD`);
+  let out = "";
+  try {
+    out = run(`git diff --name-only ${base}...HEAD`);
+  } catch {
+    // Shallow clones or missing merge base — fall back to two-dot diff.
+    out = run(`git diff --name-only ${base} HEAD`);
+  }
   return out ? out.split("\n").filter(Boolean) : [];
 }
 
