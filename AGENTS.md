@@ -2,15 +2,17 @@
 
 ## Release versioning (hard rule)
 
-Every change that **ships to Fly** must bump the CalVer release version (`YYYY.MM.DD.N`, UTC) in **all** release artifacts before merge: `package.json`, `server.json`, `.cursor-plugin/plugin.json`, and the root `packages[""]` / top-level fields in `package-lock.json`. CI runs `npm run check:versions` on every push/PR.
+CalVer is `YYYY.MM.DD.N` (UTC). **Do not** bump version fields in feature PRs — automation owns the bump on `main`.
 
-**Workflow (PR authors):**
+Release artifacts must stay in sync: `package.json`, `server.json`, `.cursor-plugin/plugin.json`, and the root `packages[""]` / top-level fields in `package-lock.json`. CI runs `npm run check:versions` on every push/PR.
 
-1. Before opening or updating a PR with shippable diffs (`src/`, `Dockerfile`, `fly.toml`, `package.json`, `package-lock.json`, `tsconfig*.json`), run `npm run release:apply` (dry-run: `npm run release`). Commit the bump as `chore(release): <version>` (often in the same PR as the feature/fix).
-2. Merge to `main`. When CI passes, [`.github/workflows/release-calver.yml`](.github/workflows/release-calver.yml) tags `v<version>` and opens a GitHub Release if that tag does not exist yet.
+**Workflow:**
+
+1. Merge shippable changes (`src/`, `Dockerfile`, `fly.toml`, `tsconfig*.json`, etc.) to `main` and wait for CI to pass.
+2. [`.github/workflows/release-calver.yml`](.github/workflows/release-calver.yml) computes the next CalVer (multiple releases per UTC day increment `N`), commits `chore(release): <version>` on `main` with all version fields updated, then tags `v<version>` and opens a GitHub Release. Docs-only merges do not trigger a release. The release commit does not loop: after the tag, there are no commits since `v<version>`.
 3. Deploy manually: `fly deploy`. After deploy, `GET https://mcp.outboundsync.com/health` **must** show the new `version` (read from `package.json` via `src/version.ts`).
 
-Docs-only or workflow-only PRs that do not touch shippable paths do not require a version bump (`npm run check:shippable-version` on PRs). Do **not** add Fly auto-deploy or secrets in this repo unless explicitly requested.
+`npm run release` / `npm run release:apply` remain for local dry-runs or emergencies. Do **not** add Fly auto-deploy or secrets in this repo unless explicitly requested.
 
 **Deferred (do not implement):** GTM MCP patterns from Databar and ZoomInfo — workflow tools, spend guardrails, Agent Skills, context agents, OAuth. Revisit when more *create/provision* API endpoints exist (e.g. `POST /sources`). See [docs/FUTURE-gtm-mcp-patterns.md](docs/FUTURE-gtm-mcp-patterns.md).
 

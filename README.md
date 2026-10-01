@@ -103,7 +103,7 @@ Environment variables:
 
 Releases use **calendar versioning** `YYYY.MM.DD.N` (UTC date + daily sequence). The Fly image bakes in `package.json`’s `version`; `GET /health` and the MCP discovery card report that value.
 
-**Hard rule:** any PR that changes shippable code must bump the version (`npm run release:apply`) before merge. CI enforces `check:versions` and, on pull requests, `check:shippable-version`. After merge to `main`, the Release (CalVer) workflow tags `v<version>` when CI is green. Deploy is still manual:
+**Do not bump versions in PRs** — after merge to `main` and green CI, the Release (CalVer) workflow bumps all version artifacts on `main`, tags `v<version>`, and publishes a GitHub Release (multiple releases the same UTC day increment `N`). CI enforces `check:versions` only. Deploy is still manual:
 
 ```bash
 fly deploy
