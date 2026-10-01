@@ -73,7 +73,7 @@ function tagExists(tag) {
 }
 
 function changedFilesSince(ref) {
-  const range = ref ? `${ref}..HEAD` : "HEAD";
+  const range = ref ? `${ref}..HEAD` : "4b825dc642cb6eb9a060e54bf8d69288fbee4904..HEAD";
   const out = runQuiet(`git diff --name-only ${range}`);
   return out ? out.split("\n").filter(Boolean) : [];
 }
