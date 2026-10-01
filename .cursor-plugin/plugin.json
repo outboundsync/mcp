@@ -23,7 +23,7 @@
       "OUTBOUNDSYNC_API_KEY": {
         "type": "string",
         "title": "OutboundSync API key",
-        "description": "Bearer token from the OutboundSync dashboard (osapi_...). Read tools include source paste URLs; write tools require a key with write scope."
+        "description": "Bearer token from Platform access → API keys in the OutboundSync dashboard (osapi_...). Read tools include source paste URLs; write tools require a key with write scope."
       }
     },
     "required": [

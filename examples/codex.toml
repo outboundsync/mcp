@@ -1,5 +1,5 @@
 # Add to ~/.codex/config.toml (or trusted project .codex/config.toml).
-# Get a key (osapi_...) from the OutboundSync dashboard.
+# Get a key (osapi_...) from Platform access → API keys in the OutboundSync dashboard.
 #
 # Or: codex mcp add outboundsync --url https://mcp.outboundsync.com/mcp \
 #       --bearer-token-env-var OUTBOUNDSYNC_API_KEY

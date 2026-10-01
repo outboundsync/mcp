@@ -49,7 +49,7 @@ Errors come back as `isError: true` with a JSON body `{ error: { code, message, 
 | `code` | Meaning | What to do |
 |---|---|---|
 | `auth_required` | No API key on the request | Ask the user to configure `Authorization: Bearer osapi_...` |
-| `unauthorized` | Key invalid or revoked | Point to the dashboard to verify/rotate the key |
+| `unauthorized` | Key invalid or revoked | Point to Platform access → API keys in the dashboard to verify/rotate the key |
 | `forbidden` | Key valid but API access not enabled, missing `write` scope, webhook routes need an account-scoped key, or platform webhooks are off (`canUseWebhooks` — also blocks `list_events` / `get_event`) | Relay the upstream `message` and the cause-specific `remediation`; do not guess |
 | `rate_limited` | Upstream rate limit; includes `retryAfterSeconds` | Wait that long before retrying — do not hammer |
 | `bad_request` | Upstream 400/422 — invalid arguments; `message` joins every validation error | Fix the named arguments; retrying unchanged fails the same way |
