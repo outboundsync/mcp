@@ -1,5 +1,17 @@
 # OutboundSync MCP — agent guide
 
+## Release versioning (hard rule)
+
+Every change that **ships to Fly** must bump the CalVer release version (`YYYY.MM.DD.N`, UTC) in **all** release artifacts before merge: `package.json`, `server.json`, `.cursor-plugin/plugin.json`, and the root `packages[""]` / top-level fields in `package-lock.json`. CI runs `npm run check:versions` on every push/PR.
+
+**Workflow (PR authors):**
+
+1. Before opening or updating a PR with shippable diffs (`src/`, `Dockerfile`, `fly.toml`, `package.json`, `package-lock.json`, `tsconfig*.json`), run `npm run release:apply` (dry-run: `npm run release`). Commit the bump as `chore(release): <version>` (often in the same PR as the feature/fix).
+2. Merge to `main`. When CI passes, [`.github/workflows/release-calver.yml`](.github/workflows/release-calver.yml) tags `v<version>` and opens a GitHub Release if that tag does not exist yet.
+3. Deploy manually: `fly deploy`. After deploy, `GET https://mcp.outboundsync.com/health` **must** show the new `version` (read from `package.json` via `src/version.ts`).
+
+Docs-only or workflow-only PRs that do not touch shippable paths do not require a version bump (`npm run check:shippable-version` on PRs). Do **not** add Fly auto-deploy or secrets in this repo unless explicitly requested.
+
 **Deferred (do not implement):** GTM MCP patterns from Databar and ZoomInfo — workflow tools, spend guardrails, Agent Skills, context agents, OAuth. Revisit when more *create/provision* API endpoints exist (e.g. `POST /sources`). See [docs/FUTURE-gtm-mcp-patterns.md](docs/FUTURE-gtm-mcp-patterns.md).
 
 OutboundSync syncs outbound sequencer events (Smartlead, Instantly, etc.) to a CRM (HubSpot, Salesforce). This MCP server wraps **every live OutboundSync API v1 resource route** (OpenAPI discovery documents are omitted). Writes require a key with the `write` scope.
