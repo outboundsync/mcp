@@ -6,8 +6,8 @@ import { z } from "zod";
  * The MCP SDK hard-validates `structuredContent` against a tool's `outputSchema`
  * and, on any mismatch, replaces the whole result with a validation error — the
  * payload is discarded. This server is a thin proxy over an API it does not
- * version-lock against, and 19 of its routes are not in the published OpenAPI
- * document, so a strict schema turns any upstream drift into a broken tool.
+ * version-lock against, and the API adds response fields over time, so a
+ * strict schema turns any upstream drift into a broken tool.
  *
  * The permissive twin keeps the shape as documentation for the model while
  * degrading to pass-through instead of failure:

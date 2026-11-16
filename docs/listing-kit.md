@@ -26,7 +26,7 @@ Claude Connectors and OpenAI Plugins are **out of scope** until [OS-1370](https:
 
 ### Tools (for forms that ask)
 
-See [README.md](../README.md) for the full tool list (35 tools covering live API v1). Not all tools are zero-argument. Writes require a `write`-scoped key.
+See [README.md](../README.md) for the full tool list (37 tools covering live API v1). Not all tools are zero-argument. Writes require a `write`-scoped key.
 
 ---
 

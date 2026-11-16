@@ -184,6 +184,20 @@ export async function apiRequest(options: ApiRequestOptions): Promise<unknown> {
       );
     }
 
+    // POST /sources/{sourceId}/syncs/retry inside its 24h window answers 409
+    // SyncBulkRetryConflict, which carries when the next bulk retry is allowed.
+    // Other 409s (sync not eligible, blocklist resync) keep the generic mapping.
+    if (res.status === 409 && isPlainObject(errorBody) && typeof errorBody.retryAfterSeconds === "number") {
+      const at = typeof errorBody.retryAvailableAt === "string" ? ` at ${errorBody.retryAvailableAt}` : "";
+      throw new OutboundSyncApiError(
+        "upstream_error",
+        detail ?? `A bulk retry was already requested for this source in the last 24 hours.`,
+        409,
+        errorBody.retryAfterSeconds,
+        `The bulk retry window for this source is spent; the next one is accepted${at} (in ${errorBody.retryAfterSeconds}s). Do not retry before then. retry_sync on individual sync ids has no daily limit.`,
+      );
+    }
+
     // GET only: a 5xx can arrive after the API already committed a write, so
     // retrying POST/PATCH/DELETE risks duplicating it. Never a 504: the API
     // already spent its 20s query budget, so the same window would time out

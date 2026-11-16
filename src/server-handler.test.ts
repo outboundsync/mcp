@@ -118,7 +118,9 @@ describe("createMcpHandler dual-era smoke", () => {
     );
     const names = allTools.map((tool) => tool.name);
     assert.equal(new Set(names).size, names.length, "tool names must be unique");
-    assert.equal(allTools.length, 35);
+    assert.equal(allTools.length, 37);
+    // New tools are appended so the existing prefix stays cache-stable.
+    assert.deepEqual(names.slice(-2), ["get_setup_status", "retry_source_syncs"]);
     assert.equal(rpc.result?.cacheScope, "private");
     assert.equal(rpc.result?.ttlMs, TOOLS_LIST_TTL_MS);
   });
@@ -144,6 +146,8 @@ describe("createMcpHandler dual-era smoke", () => {
     assert.equal(annotations("delete_webhook")?.destructiveHint, true);
     assert.equal(annotations("rotate_webhook_secret")?.destructiveHint, true);
     assert.equal(annotations("pause_blocklist")?.idempotentHint, true);
+    assert.deepEqual(annotations("retry_source_syncs"), annotations("retry_sync"));
+    assert.equal(annotations("get_setup_status")?.readOnlyHint, true);
 
     for (const tool of tools) {
       const a = tool.annotations;

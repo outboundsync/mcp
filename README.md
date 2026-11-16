@@ -14,7 +14,7 @@ Remote [MCP](https://modelcontextprotocol.io) server for [OutboundSync](https://
 
 Every live `/api/v1` resource route is a tool. `GET /openapi.json` and `GET /openapi.yaml` are omitted (auth-free spec documents, not account resources).
 
-Writes (`retry_sync`, destination/webhook replay, blocklist pause/resync, webhook create/update/delete/rotate/test) require a key with the `write` scope. Confirm with the user before calling them.
+Writes (`retry_sync`, `retry_source_syncs`, destination/webhook replay, blocklist pause/resync, webhook create/update/delete/rotate/test) require a key with the `write` scope. Confirm with the user before calling them.
 
 | Tool | API | Use it for |
 |---|---|---|
@@ -26,7 +26,7 @@ Writes (`retry_sync`, destination/webhook replay, blocklist pause/resync, webhoo
 | `get_contact_outreach` | `GET /contacts/outreach` | Prior outreach by email and/or LinkedIn/X URL |
 | `list_requests` / `get_requests_metrics` / `list_source_requests` | `GET /requests*` | Inbound receipts |
 | `list_syncs` / `get_sync` / `get_syncs_metrics` / `list_source_syncs` | `GET /syncs*` | CRM sync attempts |
-| `retry_sync` | `POST /syncs/:id/retry` | Re-queue a failed CRM sync (`write`) |
+| `retry_sync` | `POST /syncs/:id/retry` | Re-queue one failed CRM sync; no daily limit (`write`) |
 | `list_destinations` / `get_destination` | `GET /destinations*` | Forwarding URLs |
 | `list_destination_deliveries` / `get_destination_delivery_metrics` / `list_deliveries` | `GET .../deliveries*` | Forwarding delivery log |
 | `replay_destination_delivery` | `POST .../deliveries/:id/replay` | Re-send a forwarding delivery (`write`) |
@@ -36,6 +36,8 @@ Writes (`retry_sync`, destination/webhook replay, blocklist pause/resync, webhoo
 | `list_webhooks` / `get_webhook` / `create_webhook` / `update_webhook` / `delete_webhook` | `/webhooks` | Platform webhook endpoints (account-scoped key) |
 | `rotate_webhook_secret` / `test_webhook` / `list_webhook_deliveries` / `replay_webhook_delivery` | `/webhooks/:id/*` | Secrets, ping, deliveries (`write` where noted) |
 | `list_events` / `get_event` | `GET /events*` | Platform event log |
+| `get_setup_status` | `GET /setup` | Setup wizard progress: test sent, live sequencer traffic received |
+| `retry_source_syncs` | `POST /sources/:sourceId/syncs/retry` | Bulk re-queue a source's errors from the last 30 days; once per 24h (`write`) |
 
 Tool order is fixed for stable client/LLM prompt caches. Read tools set `readOnlyHint: true`; every write sets `destructiveHint` explicitly (only `update_webhook`, `delete_webhook`, and `rotate_webhook_secret` are destructive). Observability list tools require `from` and `to` — full ISO-8601 timestamps (`2026-08-01T00:00:00Z`), max 31 days apart, validated locally — and page at most 500 records per call. The three `*_metrics` tools return aggregate counts and accept a date range only, no paging.
 

@@ -3,7 +3,13 @@ import { describe, it } from "node:test";
 import { z } from "zod";
 import { permissiveOutput } from "./types/permissive.js";
 import { allTools } from "./tools/index.js";
-import { connectionsResponse, meResponse, syncsResponse } from "./types/schemas.js";
+import {
+  connectionsResponse,
+  meResponse,
+  setupStatusResponse,
+  sourcesResponse,
+  syncsResponse,
+} from "./types/schemas.js";
 
 // The SDK discards a tool's entire payload when structuredContent fails
 // outputSchema validation. These cases are the upstream drift that must NOT
@@ -18,12 +24,73 @@ const SYNC = {
   platform: "smartlead",
   payloadId: 1,
   error: null,
+  notes: [{ code: "FREE_EMAIL_DOMAIN_COMPANY_SKIPPED", message: "Skipped gmail.com" }],
   createdAt: "2026-08-01T00:00:00Z",
 };
 
 function page(item: unknown): Record<string, unknown> {
   return { data: [item], hasMore: false, nextCursor: null };
 }
+
+describe("documented shapes (strict)", () => {
+  it("sync with notes", () => {
+    assert.equal(syncsResponse.safeParse(page(SYNC)).success, true);
+  });
+
+  it("source with syncEnabled and free-domain config", () => {
+    const source = {
+      id: 1,
+      url: "https://app.outboundsync.com/webhooks/x",
+      platform: "smartlead",
+      connectionId: 1,
+      crm: "salesforce",
+      syncEnabled: false,
+      config: {
+        createOrUpdateCompany: true,
+        createOrUpdateTask: false,
+        assignContactOwner: false,
+        salesforceObjectType: "Contact",
+        excludeFreeEmailDomains: true,
+        salesforceNoCompanyAccount: "SHARED",
+      },
+      destinations: [],
+      replyRelay: null,
+      createdAt: "2026-08-01T00:00:00Z",
+    };
+    assert.equal(sourcesResponse.safeParse({ sources: [source] }).success, true);
+  });
+
+  it("setup status", () => {
+    const step = { id: "source.test", status: "waiting", message: "Send a test", docUrl: "https://x" };
+    const setup = {
+      checkedAt: "2026-11-16T00:00:00Z",
+      wizardDisabled: false,
+      step0: false,
+      connections: [
+        {
+          connectionId: 1,
+          crm: "hubspot",
+          crmConnected: true,
+          syncEntitled: true,
+          sources: [
+            {
+              sourceId: 1,
+              platform: "smartlead",
+              code: "abc",
+              test: { status: "ready", lastSucceededAt: "2026-11-15T00:00:00Z", lastAttemptedAt: null },
+              sepInbound: { status: "waiting", lastReceivedAt: null, blocker: step },
+              steps: [step],
+            },
+          ],
+          softAcks: [],
+        },
+      ],
+      steps: [{ id: "crm.oauth", status: "ready" }],
+    };
+    assert.equal(setupStatusResponse.safeParse(setup).success, true);
+    assert.equal(permissiveOutput(setupStatusResponse).safeParse(setup).success, true);
+  });
+});
 
 describe("permissiveOutput", () => {
   const schema = permissiveOutput(syncsResponse);

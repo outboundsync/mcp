@@ -211,11 +211,16 @@ export const sourcesResponse = z
         platform: z.string(),
         connectionId: z.number(),
         crm: z.string(),
+        // Per-source CRM sync switch. false: inbound events are held, not
+        // synced, and retry returns 409.
+        syncEnabled: z.boolean(),
         config: z.object({
           createOrUpdateCompany: z.boolean(),
           createOrUpdateTask: z.boolean(),
           assignContactOwner: z.boolean(),
           salesforceObjectType: z.string().nullable(),
+          excludeFreeEmailDomains: z.boolean(),
+          salesforceNoCompanyAccount: z.enum(["DEDICATED", "NONE", "SHARED"]),
         }),
         destinations: z.array(
           z.object({
@@ -236,6 +241,53 @@ export const sourcesResponse = z
         createdAt: z.string(),
       }),
     ),
+  })
+  .loose();
+
+// GET /setup — setup wizard progress, distinct from account/status readiness.
+const setupStepStatus = z.enum(["pending", "ready", "waiting", "error", "skipped", "blocked"]);
+const setupStep = z.object({
+  id: z.string(),
+  status: setupStepStatus,
+  message: z.string().optional(),
+  remediation: z.string().optional(),
+  docUrl: z.string().optional(),
+  blockerCode: z.string().optional(),
+});
+
+export const setupStatusResponse = z
+  .object({
+    checkedAt: z.string(),
+    wizardDisabled: z.boolean(),
+    step0: z.boolean(),
+    connections: z.array(
+      z.object({
+        connectionId: z.number(),
+        crm: z.string(),
+        crmConnected: z.boolean(),
+        syncEntitled: z.boolean(),
+        sources: z.array(
+          z.object({
+            sourceId: z.number(),
+            platform: z.string(),
+            code: z.string(),
+            test: z.object({
+              status: z.enum(["pending", "ready", "error"]),
+              lastSucceededAt: z.string().nullable(),
+              lastAttemptedAt: z.string().nullable(),
+            }),
+            sepInbound: z.object({
+              status: z.enum(["waiting", "ready"]),
+              lastReceivedAt: z.string().nullable(),
+              blocker: setupStep.optional(),
+            }),
+            steps: z.array(setupStep),
+          }),
+        ),
+        softAcks: z.array(z.string()),
+      }),
+    ),
+    steps: z.array(setupStep),
   })
   .loose();
 
@@ -344,6 +396,9 @@ export const syncResource = z.object({
   platform: z.string().nullable(),
   payloadId: z.number(),
   error: z.unknown().nullable(),
+  // Informational decisions made during the sync (status unaffected), e.g.
+  // FREE_EMAIL_DOMAIN_COMPANY_SKIPPED. Empty when none.
+  notes: z.array(z.object({ code: z.string(), message: z.string() })),
   createdAt: z.string(),
 });
 
@@ -356,6 +411,14 @@ export const syncMetricsResponse = z
   })
   .loose();
 export const syncRetryResponse = z.object({ queued: z.boolean(), syncId: z.number() }).loose();
+export const syncBulkRetryResponse = z
+  .object({
+    queued: z.boolean(),
+    sourceId: z.number(),
+    retryAvailableAt: z.string().nullable(),
+    retryAfterSeconds: z.number().nullable(),
+  })
+  .loose();
 
 export const destinationResource = z.object({
   id: z.number(),
@@ -549,6 +612,7 @@ export const destinationDeliveryMetricsInput = withDateRangeCheck(
 );
 
 export const syncIdInput = z.object({ id: positiveId("CRM sync id (from list_syncs).") });
+export const sourceIdInput = z.object({ sourceId: positiveId("Inbound source id (from list_sources).") });
 export const blocklistIdInput = z.object({ id: positiveId("Blocklist id (from list_blocklists).") });
 export const destinationIdInput = z.object({ id: positiveId("Destination id (from list_destinations).") });
 export const webhookIdInput = z.object({ id: webhookId });
