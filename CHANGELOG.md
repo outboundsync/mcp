@@ -2,6 +2,21 @@
 
 <!-- calver-releases -->
 
+## 2026.11.16.1 — 2026-11-16
+
+### Features
+
+- Wrap GET /setup and per-source bulk sync retry; catch up with API v1
+
+### Fixes
+
+- Bump MCP SDK and transitive deps to clear npm audit
+
+### Other
+
+- Merge pull request #12 from outboundsync/harris/api-v1-catchup-setup-bulk-retry
+
+
 ## 2026.10.01.2 — 2026-10-01
 
 ### Fixes
