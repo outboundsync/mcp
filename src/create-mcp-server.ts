@@ -13,10 +13,11 @@ const INSTRUCTIONS = `OutboundSync syncs outbound sequencer events (Smartlead, I
 
 Always call get_me first (auth, key scope, connections). Then:
 - Readiness / paste URLs: get_account_status, list_connections, list_sources
+- Setup progress (did the test go through, is the sequencer sending yet?): get_setup_status — account-status ready does not mean the sequencer webhook is wired
 - Prior outreach on a lead: get_contact_outreach (email and/or LinkedIn/X URL)
 - Volume and debugging: get_account_metrics, list_requests, list_syncs, list_deliveries, list_destinations, list_blocklists, list_reply_relays
 - Platform webhooks (account-scoped key + platform webhooks enabled): list_webhooks, list_webhook_deliveries, list_events
-- Writes (retry sync, replay delivery, pause/resync blocklist, webhook CRUD) require a key with the write scope. Confirm with the user before mutating.
+- Writes (retry sync, bulk retry a source's syncs, replay delivery, pause/resync blocklist, webhook CRUD) require a key with the write scope. Confirm with the user before mutating. retry_source_syncs is allowed once per source per 24 hours — retry_sync one error and confirm it succeeds first.
 
 Date ranges (from/to) must be full ISO-8601 timestamps such as 2026-08-01T00:00:00Z, max 31 days apart — resolve phrases like "last week" into concrete timestamps yourself. The *_metrics tools return aggregate counts only and take no cursor/limit/status. List tools page with hasMore/nextCursor — keep paging until hasMore is false; a short page does not mean the end.
 

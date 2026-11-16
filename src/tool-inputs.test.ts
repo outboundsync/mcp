@@ -128,6 +128,23 @@ describe("metrics tools", () => {
   });
 });
 
+describe("retry_source_syncs", () => {
+  const schema = inputFor("retry_source_syncs");
+
+  it("requires a positive integer sourceId", () => {
+    assert.equal(schema.safeParse({ sourceId: 12 }).success, true);
+    for (const sourceId of [undefined, 0, -1, 1.5, "12"]) {
+      assert.equal(schema.safeParse({ sourceId }).success, false, `should reject ${sourceId}`);
+    }
+  });
+});
+
+describe("get_setup_status", () => {
+  it("takes no arguments", () => {
+    assert.equal(inputFor("get_setup_status").safeParse({}).success, true);
+  });
+});
+
 describe("get_contact_outreach", () => {
   const schema = inputFor("get_contact_outreach");
 

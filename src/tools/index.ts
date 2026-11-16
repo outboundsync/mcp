@@ -37,12 +37,15 @@ import {
   replayDestinationDeliveryInput,
   replayWebhookDeliveryInput,
   replyRelaysResponse,
+  setupStatusResponse,
   requestMetricsInput,
   requestMetricsResponse,
   requestsResponse,
+  sourceIdInput,
   sourcesResponse,
   syncMetricsInput,
   syncMetricsResponse,
+  syncBulkRetryResponse,
   syncIdInput,
   syncResource,
   syncRetryResponse,
@@ -198,7 +201,7 @@ export const allTools: ToolDefinition[] = [
     name: "retry_sync",
     title: "Retry a failed CRM sync",
     description:
-      "Queue a new CRM sync attempt from a failed one (HubSpot/Salesforce only; Error-eligible). Original attempt is preserved." +
+      "Re-queue one failed CRM sync (HubSpot/Salesforce only; status error — success and warning are not eligible). Enqueue only: the retry updates this same sync id, so read it again with get_sync after the worker runs. No daily limit. Use this on one recorded error to confirm a fix before retry_source_syncs. 409 when not eligible (e.g. sync paused, payload no longer available)." +
       WRITE +
       CONNECTION_SCOPED_OK,
     method: "POST",
@@ -426,5 +429,30 @@ export const allTools: ToolDefinition[] = [
     path: "/events/{id}",
     inputSchema: eventIdInput,
     outputSchema: eventDetailResponse,
+  },
+  // Appended (not grouped by topic) so the existing tools/list prefix stays
+  // stable for client prompt caches.
+  {
+    name: "get_setup_status",
+    title: "Get setup wizard progress",
+    description:
+      "Setup progress per connection and source: whether sources exist, whether an OutboundSync test succeeded (test.lastSucceededAt), and whether live traffic from the sequencer has arrived (sepInbound: waiting|ready), plus account-level steps (billing, CRM connect/OAuth). Use it to answer \"is my Smartlead/Instantly webhook wired?\" or \"did my test go through?\". Distinct from get_account_status, which answers whether a connection may live-sync — account-status ready does NOT mean the sequencer webhook is wired. Relay each step's message/remediation/docUrl rather than inventing steps." +
+      CONNECTION_SCOPED_OK,
+    method: "GET",
+    path: "/setup",
+    inputSchema: emptyInput,
+    outputSchema: setupStatusResponse,
+  },
+  {
+    name: "retry_source_syncs",
+    title: "Bulk-retry failed CRM syncs for a source",
+    description:
+      "Re-queue every recorded error from the last 30 days for one source (HubSpot/Salesforce only). Warnings are skipped; syncs with no result yet are not included (use retry_sync). Limited to one bulk retry per source per 24 hours — the window is spent even if the underlying issue is still broken, and a later failure does not return it. Before calling, retry_sync one recorded error and confirm with get_sync that it succeeds. queued: true means the batch was accepted (even with nothing eligible), not a count. retryAvailableAt / retryAfterSeconds give the next allowed bulk retry; a 409 inside the window returns them too." +
+      WRITE +
+      CONNECTION_SCOPED_OK,
+    method: "POST",
+    path: "/sources/{sourceId}/syncs/retry",
+    inputSchema: sourceIdInput,
+    outputSchema: syncBulkRetryResponse,
   },
 ];

@@ -226,6 +226,42 @@ describe("apiGet", () => {
     }
   });
 
+  it("surfaces the bulk-retry window on a 409 SyncBulkRetryConflict", async () => {
+    const state = stubFetch([
+      () =>
+        jsonResponse(
+          {
+            statusCode: 409,
+            error: "Conflict",
+            message: "Bulk retry already requested for this source",
+            retryAvailableAt: "2026-11-17T10:00:00.000Z",
+            retryAfterSeconds: 3600,
+          },
+          409,
+        ),
+    ]);
+    const err = await expectApiError(
+      apiRequest({ method: "POST", path: "/sources/7/syncs/retry", apiKey: "osapi_x" }),
+    );
+    assert.equal(err.code, "upstream_error");
+    assert.equal(err.status, 409);
+    assert.equal(err.retryAfterSeconds, 3600);
+    assert.match(err.message, /Bulk retry already requested/);
+    assert.match(err.remediation ?? "", /2026-11-17T10:00:00\.000Z/);
+    assert.match(err.remediation ?? "", /retry_sync/);
+    assert.equal(state.calls, 1);
+  });
+
+  it("keeps other 409s generic", async () => {
+    stubFetch([() => jsonResponse({ statusCode: 409, message: "Sync is paused for this connection" }, 409)]);
+    const err = await expectApiError(apiRequest({ method: "POST", path: "/syncs/1/retry", apiKey: "osapi_x" }));
+    assert.equal(err.code, "upstream_error");
+    assert.equal(err.status, 409);
+    assert.equal(err.retryAfterSeconds, undefined);
+    assert.equal(err.remediation, undefined);
+    assert.match(err.message, /paused/);
+  });
+
   it("maps 404 to not_found", async () => {
     stubFetch([() => jsonResponse({ message: "Sync 999999999 not found" }, 404)]);
     const err = await expectApiError(apiGet("/syncs/999999999", "osapi_x"));
