@@ -110,7 +110,7 @@ Releases use **calendar versioning** `YYYY.MM.DD.N` (UTC date + daily sequence).
 
 **Do not bump versions in PRs** — after merge to `main` and green CI, the Release (CalVer) workflow bumps all version artifacts on `main`, tags `v<version>`, and publishes a GitHub Release (multiple releases the same UTC day increment `N`). CI enforces `check:versions` only.
 
-After a release, the **Deploy** workflow ([.github/workflows/deploy.yml](.github/workflows/deploy.yml)) checks out `main`, runs `flyctl deploy --remote-only`, and waits until `/health` reports the new version. It needs the `FLY_API_TOKEN` repository secret (`fly tokens create deploy -a outboundsync-mcp`); without it the job warns and skips. To deploy by hand:
+After a release, the **Deploy** workflow ([.github/workflows/deploy.yml](.github/workflows/deploy.yml)) checks out the new release tag, runs `flyctl deploy --remote-only`, and waits until `/health` reports the new version. It needs the `FLY_API_TOKEN` repository secret (`fly tokens create deploy -a outboundsync-mcp`); without it the job warns and skips. To deploy by hand:
 
 ```bash
 fly deploy

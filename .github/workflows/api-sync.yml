@@ -4,24 +4,37 @@ name: API sync
 # the live public OpenAPI spec (https://app.outboundsync.com/api/v1/openapi.json).
 #
 # Every 6 hours, on workflow_dispatch, or on a repository_dispatch
-# ("api-spec-updated"), the `sync` job fetches the spec, canonicalises it with
-# `jq -S .` and compares it to api-sync/openapi.snapshot.json. If it changed (or
-# there is no snapshot yet: "bootstrap"), a Cursor CLI agent (Grok) updates the
-# tool table, schemas, their tests and the README tool table
-# (.github/prompts/api-sync.md; skipped with a notice when the CURSOR_API_KEY
-# secret is unset), the workflow writes the new snapshot, runs the repo checks,
-# and opens or updates the PR on branch chore/api-sync. A human merges it; the
-# bot never merges or pushes to main. After merge, CI -> Release (CalVer) ->
-# Deploy ship it.
+# ("api-spec-updated"):
 #
-# Hand edits that drift from the snapshot fail `npm run check:api-coverage` in CI.
-# The PR opened here uses GITHUB_TOKEN, so CI does not run on it until a human
-# closes and reopens it.
+#   propose — read-only token, credentials not persisted. Fetches the spec,
+#             canonicalises it with `jq -S .` and compares it to
+#             api-sync/openapi.snapshot.json. If it changed (or there is no
+#             snapshot yet: "bootstrap"), and no open sync PR already carries
+#             this exact spec (override with the `force` input), a Cursor CLI
+#             agent (Grok) updates the tool table, schemas, their tests and the
+#             README tool table (.github/prompts/api-sync.md; skipped with a
+#             notice when the CURSOR_API_KEY secret is unset). Then it writes
+#             the new snapshot, runs the repo checks, and uploads a patch of
+#             the allowed paths plus the PR body as an artifact.
+#   open-pr — write token. Never installs dependencies or runs repo code:
+#             applies the patch to a fresh checkout of main, checks it only
+#             touches the allowed paths, and opens or updates the PR on branch
+#             chore/api-sync.
+#
+# A human merges the PR; the bot never merges or pushes to main. After merge,
+# CI -> Release (CalVer) -> Deploy ship it. Hand edits that drift from the
+# snapshot fail `npm run check:api-coverage` in CI. The PR is opened with
+# GITHUB_TOKEN, so CI does not run on it until a human closes and reopens it.
 
 on:
   schedule:
     - cron: '41 */6 * * *'
   workflow_dispatch:
+    inputs:
+      force:
+        description: Run the agent even if the open sync PR already carries the live spec
+        type: boolean
+        default: false
   repository_dispatch:
     types: [api-spec-updated]
 
@@ -35,16 +48,23 @@ concurrency:
 env:
   SPEC_URL: https://app.outboundsync.com/api/v1/openapi.json
   SNAPSHOT: api-sync/openapi.snapshot.json
-  # The agent reads the live spec from here; it is deleted before the PR.
+  # The agent reads the live spec from here; it is deleted after the agent runs.
   LIVE_COPY: api-sync/openapi.live.json
+  SYNC_BRANCH: chore/api-sync
+  # The only paths a sync PR may change (agent-editable files + the snapshot).
+  ALLOWED_PATHS: src/tools/index.ts src/types src/tool-inputs.test.ts src/permissive.test.ts src/server-handler.test.ts README.md api-sync/openapi.snapshot.json
+  ALLOWED_RE: '^(src/tools/index\.ts|src/types/.+|src/tool-inputs\.test\.ts|src/permissive\.test\.ts|src/server-handler\.test\.ts|README\.md|api-sync/openapi\.snapshot\.json)$'
 
 jobs:
-  sync:
+  propose:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+      pull-requests: read
+    outputs:
+      changed: ${{ steps.spec.outputs.changed }}
+      hash: ${{ steps.spec.outputs.hash }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -59,6 +79,9 @@ jobs:
 
       - name: Fetch the live OpenAPI spec and compare
         id: spec
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force || false }}
         run: |
           set -euo pipefail
           raw="$RUNNER_TEMP/openapi.raw.json"
@@ -76,39 +99,58 @@ jobs:
           fi
           hash="$(sha256sum "$live" | cut -c1-7)"
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
           if [ ! -f "$SNAPSHOT" ]; then
+            mode=bootstrap
             echo "No $SNAPSHOT yet: bootstrap run (spec $hash)."
-            echo "mode=bootstrap" >> "$GITHUB_OUTPUT"
-            echo "changed=true" >> "$GITHUB_OUTPUT"
           elif cmp -s "$live" "$SNAPSHOT"; then
+            mode=none
             echo "Snapshot already matches the live spec ($hash)."
-            echo "changed=false" >> "$GITHUB_OUTPUT"
           else
+            mode=update
             echo "Live spec ($hash) differs from $SNAPSHOT."
             diff -u "$SNAPSHOT" "$live" | head -n 200 || true
-            echo "mode=update" >> "$GITHUB_OUTPUT"
+          fi
+
+          # While a sync PR is open, later runs update it in place. Skip the
+          # agent when that PR already carries this exact spec.
+          pr="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$SYNC_BRANCH" --state open --json url --jq '.[0].url // empty' || true)"
+          if [ "$mode" != none ] && [ "${FORCE:-false}" != true ] && [ -n "$pr" ] \
+            && gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/$SNAPSHOT?ref=$SYNC_BRANCH" > "$RUNNER_TEMP/openapi.pr.json" 2>/dev/null \
+            && cmp -s "$RUNNER_TEMP/openapi.pr.json" "$live"; then
+            echo "The open sync PR already matches the live spec ($pr). Run with force to redo it."
+            mode=none
+          fi
+
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          if [ "$mode" = none ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Install dependencies
         if: steps.spec.outputs.changed == 'true'
+        env:
+          SKIP_INSTALL_SIMPLE_GIT_HOOKS: '1'
+          HUSKY: '0'
         run: npm ci
 
       # The tool pass runs on Cursor CLI (headless `agent -p`), billed to the
       # Cursor Teams plan through the CURSOR_API_KEY secret. Change the model
       # with the CURSOR_MODEL repository variable; `agent --list-models` lists
-      # the slugs.
+      # the slugs. Only the agent step sees the secret itself.
       - name: Check for a Cursor API key
         id: ai
         if: steps.spec.outputs.changed == 'true'
         env:
-          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+          HAS_CURSOR_KEY: ${{ secrets.CURSOR_API_KEY != '' }}
         run: |
-          if [ -n "$CURSOR_API_KEY" ]; then
+          if [ "$HAS_CURSOR_KEY" = "true" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Tools not drafted::CURSOR_API_KEY is not set, so the agent did not update the tools. The PR lists what the coverage check found."
+            echo "::notice title=Tools not drafted::CURSOR_API_KEY is not set, so the agent did not update the tools. The PR lists what the checks found."
           fi
 
       - name: Install Cursor CLI
@@ -177,6 +219,9 @@ jobs:
           }
           JSON
 
+      # The only step with CURSOR_API_KEY in its env. It also extracts the
+      # agent's "Summary:" and scrubs the key from it before anything else
+      # reads the agent's text.
       - name: Update the tools with Cursor
         id: agent
         if: steps.ai.outputs.enabled == 'true'
@@ -193,10 +238,29 @@ jobs:
           else
             context="Previous snapshot: $SNAPSHOT. Update the tools for what changed between it and the live spec."
           fi
+          result="$RUNNER_TEMP/agent-result.json"
+          status=0
           # stdin is closed so print mode never waits for input.
           agent -p --trust --model "$CURSOR_MODEL" --output-format json \
             "Follow the instructions in .github/prompts/api-sync.md. The live OutboundSync OpenAPI spec ($SPEC_URL, canonicalised with jq -S) is at $LIVE_COPY. $context" \
-            < /dev/null > "$RUNNER_TEMP/agent-result.json"
+            < /dev/null > "$result" || status=$?
+          # `result` holds all of the agent's messages; the prompt has it end
+          # with "Summary:", and only that part goes in the PR.
+          notes=""
+          if [ "$status" -ne 0 ]; then
+            notes="The agent's tool pass failed (exit $status; see the workflow run). Check the tools by hand."
+          elif [ -s "$result" ]; then
+            notes="$(python3 -c 'import json, sys
+          r = json.load(open(sys.argv[1])).get("result") or ""
+          i = r.rfind("Summary:")
+          print((r[i + len("Summary:"):] if i >= 0 else r).strip())' "$result" 2>/dev/null)" \
+              || notes="The agent finished; its summary could not be read."
+          fi
+          [ -n "$notes" ] || notes="The agent finished without a summary."
+          if [ -n "$CURSOR_API_KEY" ]; then notes="${notes//"$CURSOR_API_KEY"/***}"; fi
+          printf '%s\n' "$notes" > "$RUNNER_TEMP/agent-notes.md"
+          rm -f "$result"
+          exit "$status"
 
       - name: Keep only the agent's tool edits
         if: steps.ai.outputs.enabled == 'true'
@@ -204,8 +268,7 @@ jobs:
           rm -rf .cursor/cli.json "$LIVE_COPY"
           rmdir .cursor 2>/dev/null || true
           # Anything the agent touched outside the tool paths is put back.
-          allowed='^(src/tools/index\.ts|src/types/.*|src/tool-inputs\.test\.ts|src/permissive\.test\.ts|src/server-handler\.test\.ts|README\.md)$'
-          stray="$(git status --porcelain --untracked-files=all | awk '{print $NF}' | grep -vE "$allowed" || true)"
+          stray="$(git status --porcelain --untracked-files=all | awk '{print $NF}' | grep -vE "$ALLOWED_RE" || true)"
           if [ -n "$stray" ]; then
             echo "::warning title=Agent edits reverted::The agent changed files outside the tool paths; they were reverted: $(echo $stray)"
             for f in $stray; do
@@ -222,35 +285,8 @@ jobs:
           cp "$RUNNER_TEMP/openapi.live.json" "$SNAPSHOT"
           git status --short
 
-      - name: Collect the agent's summary
-        id: notes
-        if: steps.spec.outputs.changed == 'true'
-        env:
-          AI_ENABLED: ${{ steps.ai.outputs.enabled }}
-          AI_OUTCOME: ${{ steps.agent.outcome }}
-        run: |
-          result="$RUNNER_TEMP/agent-result.json"
-          {
-            echo 'text<<NOTES_EOF'
-            if [ "$AI_ENABLED" != "true" ]; then
-              echo "The agent did not run: the \`CURSOR_API_KEY\` secret is not set. Update the tools by hand if the checks below fail."
-            elif [ "$AI_OUTCOME" != "success" ]; then
-              echo "The agent's tool pass failed (see the workflow run). Check the tools by hand."
-            elif [ -s "$result" ]; then
-              # `result` holds all of the agent's messages; the prompt has it end
-              # with "Summary:", and only that part goes in the PR.
-              python3 -c 'import json, sys
-          r = json.load(open(sys.argv[1])).get("result") or ""
-          i = r.rfind("Summary:")
-          print((r[i + len("Summary:"):] if i >= 0 else r).strip() or "The agent finished without a summary.")' "$result" \
-                || echo "The agent finished; its summary could not be read."
-            else
-              echo "The agent finished without a summary."
-            fi
-            echo 'NOTES_EOF'
-          } >> "$GITHUB_OUTPUT"
-
-      # Results go in the PR body; a failure here does not stop the PR.
+      # Results go in the PR body; a failure here does not stop the PR. This
+      # job holds no write token, so running agent-written code here is safe.
       - name: Run the repo checks
         id: checks
         if: steps.spec.outputs.changed == 'true'
@@ -283,14 +319,120 @@ jobs:
           run_check "npm test" npm test
           run_check "npm run build" npm run build
           echo "ok=$ok" >> "$GITHUB_OUTPUT"
+
+      - name: Build the patch and PR body
+        if: steps.spec.outputs.changed == 'true'
+        env:
+          AI_ENABLED: ${{ steps.ai.outputs.enabled }}
+          MODE: ${{ steps.spec.outputs.mode }}
+          HASH: ${{ steps.spec.outputs.hash }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/api-sync-out"
+          mkdir -p "$out"
+          # Only the allowed paths go in the patch (new files included).
+          git add -A -- $ALLOWED_PATHS
+          git diff --cached --binary > "$out/api-sync.patch"
+          git diff --cached --stat
+          if [ ! -s "$out/api-sync.patch" ]; then
+            echo "::error::The spec changed but the patch is empty."
+            exit 1
+          fi
+          if [ "$AI_ENABLED" != "true" ]; then
+            notes="The agent did not run: the \`CURSOR_API_KEY\` secret is not set. Update the tools by hand if the checks below fail."
+          elif [ -s "$RUNNER_TEMP/agent-notes.md" ]; then
+            notes="$(cat "$RUNNER_TEMP/agent-notes.md")"
+          else
+            notes="The agent's tool pass failed before writing a summary (see the workflow run). Check the tools by hand."
+          fi
+          bootstrap=""
+          if [ "$MODE" = bootstrap ]; then bootstrap=", bootstrap run: first snapshot, whole tool table audited"; fi
           {
-            echo 'text<<CHECKS_EOF'
-            cat "$report"
-            echo 'CHECKS_EOF'
-          } >> "$GITHUB_OUTPUT"
+            echo "Automated by the \`API sync\` workflow ([run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)) from the live [OutboundSync OpenAPI spec]($SPEC_URL) (canonical hash \`$HASH\`$bootstrap)."
+            echo
+            echo "- **Generated:** \`$SNAPSHOT\`, the spec canonicalised with \`jq -S .\`."
+            echo "- **Drafted by the agent (Cursor CLI):** any change to \`src/tools/index.ts\`, \`src/types/\`, the tool/schema tests and the README tool table. Review it like any code change: tool names, methods, paths, input rules and annotations."
+            echo
+            echo "### Agent notes"
+            echo
+            printf '%s\n' "$notes"
+            echo
+            echo "### Repo checks"
+            echo
+            cat "$RUNNER_TEMP/checks.md"
+            echo
+            echo "### Merging"
+            echo
+            echo "GitHub doesn't start CI on PRs opened by this workflow; close and reopen this PR to run \`CI\`, then merge. Don't bump versions here: after merge, \`Release (CalVer)\` bumps the version and \`Deploy\` ships it to https://mcp.outboundsync.com."
+            echo
+            echo "Later runs update this PR in place until it is merged."
+          } > "$out/pr-body.md"
+
+      - name: Upload the patch and PR body
+        if: steps.spec.outputs.changed == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: api-sync
+          path: ${{ runner.temp }}/api-sync-out/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### API sync: propose"
+            echo "Spec: $SPEC_URL (hash ${{ steps.spec.outputs.hash }})"
+            if [ "${{ steps.spec.outputs.changed }}" = "true" ]; then
+              echo "Spec changed (${{ steps.spec.outputs.mode }}); patch uploaded for the open-pr job."
+              echo "Agent tool pass: ${{ steps.ai.outputs.enabled == 'true' && steps.agent.outcome || 'skipped (no CURSOR_API_KEY)' }}"
+              echo "Repo checks: ${{ steps.checks.outputs.ok == 'true' && 'ok' || 'need attention' }}"
+            elif [ "${{ steps.spec.outputs.changed }}" = "false" ]; then
+              echo "Nothing to do: the snapshot or the open sync PR already matches the live spec."
+            else
+              echo "Spec fetch or validation failed; nothing synced."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  open-pr:
+    needs: propose
+    if: needs.propose.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # No npm ci and no repo scripts in this job: it only applies the patch.
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Download the patch and PR body
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: api-sync
+          path: ${{ runner.temp }}/api-sync
+
+      - name: Apply the patch (allowed paths only)
+        run: |
+          set -euo pipefail
+          patch="$RUNNER_TEMP/api-sync/api-sync.patch"
+          git apply --index --binary "$patch"
+          touched="$(git diff --cached --name-only)"
+          echo "$touched"
+          bad="$(printf '%s\n' "$touched" | grep -vE "$ALLOWED_RE" || true)"
+          if [ -n "$bad" ]; then
+            echo "::error title=Patch outside allowed paths::$(echo $bad)"
+            exit 1
+          fi
+          if git diff --cached --summary | grep -qE 'mode 120000|mode 160000'; then
+            echo "::error title=Patch adds a symlink or submodule::Refusing to open the PR."
+            exit 1
+          fi
 
       - name: Open or update the sync PR
-        if: steps.spec.outputs.changed == 'true'
         id: cpr
         uses: peter-evans/create-pull-request@v8
         with:
@@ -305,41 +447,11 @@ jobs:
             src/permissive.test.ts
             src/server-handler.test.ts
             README.md
-          commit-message: 'chore(api): sync MCP tools with OutboundSync OpenAPI (${{ steps.spec.outputs.hash }})'
-          title: 'chore(api): sync MCP tools with OutboundSync OpenAPI (${{ steps.spec.outputs.hash }})'
-          body: |
-            Automated by the `API sync` workflow from the live [OutboundSync OpenAPI spec](${{ env.SPEC_URL }}) (canonical hash `${{ steps.spec.outputs.hash }}`${{ steps.spec.outputs.mode == 'bootstrap' && ', bootstrap run: first snapshot, whole tool table audited' || '' }}).
-
-            - **Generated:** `api-sync/openapi.snapshot.json`, the spec canonicalised with `jq -S .`.
-            - **Drafted by the agent (Cursor CLI):** any change to `src/tools/index.ts`, `src/types/`, the tool/schema tests and the README tool table. Review it like any code change: tool names, methods, paths, input rules and annotations.
-
-            ### Agent notes
-
-            ${{ steps.notes.outputs.text }}
-
-            ### Repo checks
-
-            ${{ steps.checks.outputs.text }}
-
-            ### Merging
-
-            GitHub doesn't start CI on PRs opened by this workflow; close and reopen this PR to run `CI`, then merge. Don't bump versions here: after merge, `Release (CalVer)` bumps the version and `Deploy` ships it to https://mcp.outboundsync.com.
-
-            Later runs update this PR in place until it is merged.
+          commit-message: 'chore(api): sync MCP tools with OutboundSync OpenAPI (${{ needs.propose.outputs.hash }})'
+          title: 'chore(api): sync MCP tools with OutboundSync OpenAPI (${{ needs.propose.outputs.hash }})'
+          body-path: ${{ runner.temp }}/api-sync/pr-body.md
 
       - name: Summary
         if: always()
         run: |
-          {
-            echo "### API sync"
-            echo "Spec: $SPEC_URL (hash ${{ steps.spec.outputs.hash }})"
-            if [ "${{ steps.spec.outputs.changed }}" = "true" ]; then
-              echo "Spec changed (${{ steps.spec.outputs.mode }}) → PR ${{ steps.cpr.outputs.pull-request-url }} (${{ steps.cpr.outputs.pull-request-operation }})"
-              echo "Agent tool pass: ${{ steps.ai.outputs.enabled == 'true' && steps.agent.outcome || 'skipped (no CURSOR_API_KEY)' }}"
-              echo "Repo checks: ${{ steps.checks.outputs.ok == 'true' && 'ok' || 'need attention' }}"
-            elif [ "${{ steps.spec.outputs.changed }}" = "false" ]; then
-              echo "Snapshot already matches the live spec; no PR needed."
-            else
-              echo "Spec fetch or validation failed; nothing synced."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+          echo "### API sync: PR ${{ steps.cpr.outputs.pull-request-url }} (${{ steps.cpr.outputs.pull-request-operation }})" >> "$GITHUB_STEP_SUMMARY"
