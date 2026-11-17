@@ -73,11 +73,14 @@ npm test             # node:test via tsx (auth, retry budget, schemas, dual-era 
 npm run typecheck    # tsc --noEmit (includes tests)
 npm run build        # tsc -> dist/ (tests excluded)
 npm run check:versions  # package.json / server.json / plugin.json / lockfile agree
+npm run check:api-coverage  # tool table matches api-sync/openapi.snapshot.json (see api-sync/README.md)
 npm run release         # dry-run next CalVer; release:apply writes bumps + CHANGELOG
 npm start            # node dist/server.js
 ```
 
-CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs typecheck, tests, and build on every PR.
+CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs the version and API coverage checks, typecheck, tests, build, and `npm audit` on every PR.
+
+The tool table is kept in step with the live OpenAPI spec by the **API sync** workflow, which opens a PR for a human to merge — see [api-sync/README.md](api-sync/README.md).
 
 Local endpoint: `http://localhost:3000/mcp`. Health check: `GET /health`.
 
@@ -105,7 +108,9 @@ Environment variables:
 
 Releases use **calendar versioning** `YYYY.MM.DD.N` (UTC date + daily sequence). The Fly image bakes in `package.json`’s `version`; `GET /health` and the MCP discovery card report that value.
 
-**Do not bump versions in PRs** — after merge to `main` and green CI, the Release (CalVer) workflow bumps all version artifacts on `main`, tags `v<version>`, and publishes a GitHub Release (multiple releases the same UTC day increment `N`). CI enforces `check:versions` only. Deploy is still manual:
+**Do not bump versions in PRs** — after merge to `main` and green CI, the Release (CalVer) workflow bumps all version artifacts on `main`, tags `v<version>`, and publishes a GitHub Release (multiple releases the same UTC day increment `N`). CI enforces `check:versions` only.
+
+After a release, the **Deploy** workflow ([.github/workflows/deploy.yml](.github/workflows/deploy.yml)) checks out `main`, runs `flyctl deploy --remote-only`, and waits until `/health` reports the new version. It needs the `FLY_API_TOKEN` repository secret (`fly tokens create deploy -a outboundsync-mcp`); without it the job warns and skips. To deploy by hand:
 
 ```bash
 fly deploy
@@ -157,5 +162,4 @@ Claude Connectors and OpenAI Plugins require OAuth — see [OS-1369](https://lin
 - [ ] Re-diff `src/types/schemas.ts` against the v1 OpenAPI document. Drift is no longer fatal (output schemas are permissive), but the declared shapes are what the model reads
 - [ ] After deploy: run [docs/listing-kit.md](docs/listing-kit.md) (registry → aggregators → Cursor plugin)
 
-Note: the published OpenAPI document covers 16 of the 35 wrapped routes — `/requests*`, `/syncs*`,
-`/webhooks*` and `/events*` are live but undocumented. Tracked API-side; it does not block this server.
+Note: the published OpenAPI document covers every wrapped route. Once `api-sync/openapi.snapshot.json` exists, `npm run check:api-coverage` enforces one tool per non-discovery operation.

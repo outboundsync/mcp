@@ -1,0 +1,345 @@
+name: API sync
+
+# Keeps the MCP tools in step with the OutboundSync REST API. Source of truth:
+# the live public OpenAPI spec (https://app.outboundsync.com/api/v1/openapi.json).
+#
+# Every 6 hours, on workflow_dispatch, or on a repository_dispatch
+# ("api-spec-updated"), the `sync` job fetches the spec, canonicalises it with
+# `jq -S .` and compares it to api-sync/openapi.snapshot.json. If it changed (or
+# there is no snapshot yet: "bootstrap"), a Cursor CLI agent (Grok) updates the
+# tool table, schemas, their tests and the README tool table
+# (.github/prompts/api-sync.md; skipped with a notice when the CURSOR_API_KEY
+# secret is unset), the workflow writes the new snapshot, runs the repo checks,
+# and opens or updates the PR on branch chore/api-sync. A human merges it; the
+# bot never merges or pushes to main. After merge, CI -> Release (CalVer) ->
+# Deploy ship it.
+#
+# Hand edits that drift from the snapshot fail `npm run check:api-coverage` in CI.
+# The PR opened here uses GITHUB_TOKEN, so CI does not run on it until a human
+# closes and reopens it.
+
+on:
+  schedule:
+    - cron: '41 */6 * * *'
+  workflow_dispatch:
+  repository_dispatch:
+    types: [api-spec-updated]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-sync
+  cancel-in-progress: false
+
+env:
+  SPEC_URL: https://app.outboundsync.com/api/v1/openapi.json
+  SNAPSHOT: api-sync/openapi.snapshot.json
+  # The agent reads the live spec from here; it is deleted before the PR.
+  LIVE_COPY: api-sync/openapi.live.json
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Fetch the live OpenAPI spec and compare
+        id: spec
+        run: |
+          set -euo pipefail
+          raw="$RUNNER_TEMP/openapi.raw.json"
+          live="$RUNNER_TEMP/openapi.live.json"
+          # A fetch failure or invalid JSON fails the job: never "no change",
+          # never a garbage snapshot.
+          curl -fsSL --retry 3 --retry-all-errors --max-time 60 "$SPEC_URL" -o "$raw"
+          if ! jq -S . "$raw" > "$live"; then
+            echo "::error title=Invalid OpenAPI spec::$SPEC_URL did not return valid JSON."
+            exit 1
+          fi
+          if ! jq -e '(.openapi | type == "string") and ((.paths // {}) | type == "object" and length >= 10)' "$live" > /dev/null; then
+            echo "::error title=Unexpected OpenAPI spec::$SPEC_URL has no .openapi field or fewer than 10 paths; refusing to sync."
+            exit 1
+          fi
+          hash="$(sha256sum "$live" | cut -c1-7)"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          if [ ! -f "$SNAPSHOT" ]; then
+            echo "No $SNAPSHOT yet: bootstrap run (spec $hash)."
+            echo "mode=bootstrap" >> "$GITHUB_OUTPUT"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          elif cmp -s "$live" "$SNAPSHOT"; then
+            echo "Snapshot already matches the live spec ($hash)."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Live spec ($hash) differs from $SNAPSHOT."
+            diff -u "$SNAPSHOT" "$live" | head -n 200 || true
+            echo "mode=update" >> "$GITHUB_OUTPUT"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        if: steps.spec.outputs.changed == 'true'
+        run: npm ci
+
+      # The tool pass runs on Cursor CLI (headless `agent -p`), billed to the
+      # Cursor Teams plan through the CURSOR_API_KEY secret. Change the model
+      # with the CURSOR_MODEL repository variable; `agent --list-models` lists
+      # the slugs.
+      - name: Check for a Cursor API key
+        id: ai
+        if: steps.spec.outputs.changed == 'true'
+        env:
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+        run: |
+          if [ -n "$CURSOR_API_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Tools not drafted::CURSOR_API_KEY is not set, so the agent did not update the tools. The PR lists what the coverage check found."
+          fi
+
+      - name: Install Cursor CLI
+        if: steps.ai.outputs.enabled == 'true'
+        run: |
+          curl https://cursor.com/install -fsS | bash
+          echo "$HOME/.cursor/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # Written at run time only, so it never changes anyone's local Cursor
+      # setup. Print mode may edit workspace files without asking, so deny
+      # rules (which win over allow rules) fence off everything but the tool
+      # files, and the step after the agent reverts anything outside them anyway.
+      - name: Restrict what the agent may run and write
+        if: steps.ai.outputs.enabled == 'true'
+        run: |
+          cp "$RUNNER_TEMP/openapi.live.json" "$LIVE_COPY"
+          mkdir -p .cursor
+          cat > .cursor/cli.json <<'JSON'
+          {
+            "permissions": {
+              "allow": [
+                "Read(**)",
+                "Write(src/tools/index.ts)",
+                "Write(src/types/**)",
+                "Write(src/tool-inputs.test.ts)",
+                "Write(src/permissive.test.ts)",
+                "Write(src/server-handler.test.ts)",
+                "Write(README.md)",
+                "Shell(git:status*)",
+                "Shell(git:diff*)",
+                "Shell(jq*)",
+                "Shell(npm:run check:api-coverage*)",
+                "Shell(npm:run typecheck*)",
+                "Shell(npm:test*)",
+                "Shell(npm:run test*)"
+              ],
+              "deny": [
+                "Shell(git:add*)",
+                "Shell(git:commit*)",
+                "Shell(git:push*)",
+                "Shell(git:checkout*)",
+                "Shell(git:reset*)",
+                "Shell(git:config*)",
+                "Shell(curl)",
+                "Shell(wget)",
+                "Shell(gh)",
+                "Shell(rm)",
+                "Write(.git/**)",
+                "Write(.github/**)",
+                "Write(.cursor/**)",
+                "Write(.cursor-plugin/**)",
+                "Write(api-sync/**)",
+                "Write(scripts/**)",
+                "Write(package.json)",
+                "Write(package-lock.json)",
+                "Write(server.json)",
+                "Write(CHANGELOG.md)",
+                "Write(AGENTS.md)",
+                "Write(Dockerfile)",
+                "Write(fly.toml)",
+                "Write(src/create-mcp-server.ts)",
+                "Read(.env*)"
+              ]
+            }
+          }
+          JSON
+
+      - name: Update the tools with Cursor
+        id: agent
+        if: steps.ai.outputs.enabled == 'true'
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+          CURSOR_MODEL: ${{ vars.CURSOR_MODEL || 'grok-4.7-high' }}
+          MODE: ${{ steps.spec.outputs.mode }}
+        run: |
+          agent --version
+          if [ "$MODE" = "bootstrap" ]; then
+            context="Previous snapshot: none, so this is a bootstrap run: audit every tool against the whole live spec."
+          else
+            context="Previous snapshot: $SNAPSHOT. Update the tools for what changed between it and the live spec."
+          fi
+          # stdin is closed so print mode never waits for input.
+          agent -p --trust --model "$CURSOR_MODEL" --output-format json \
+            "Follow the instructions in .github/prompts/api-sync.md. The live OutboundSync OpenAPI spec ($SPEC_URL, canonicalised with jq -S) is at $LIVE_COPY. $context" \
+            < /dev/null > "$RUNNER_TEMP/agent-result.json"
+
+      - name: Keep only the agent's tool edits
+        if: steps.ai.outputs.enabled == 'true'
+        run: |
+          rm -rf .cursor/cli.json "$LIVE_COPY"
+          rmdir .cursor 2>/dev/null || true
+          # Anything the agent touched outside the tool paths is put back.
+          allowed='^(src/tools/index\.ts|src/types/.*|src/tool-inputs\.test\.ts|src/permissive\.test\.ts|src/server-handler\.test\.ts|README\.md)$'
+          stray="$(git status --porcelain --untracked-files=all | awk '{print $NF}' | grep -vE "$allowed" || true)"
+          if [ -n "$stray" ]; then
+            echo "::warning title=Agent edits reverted::The agent changed files outside the tool paths; they were reverted: $(echo $stray)"
+            for f in $stray; do
+              if git ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then git checkout -- "$f"; else rm -f -- "$f"; fi
+            done
+          fi
+          git status --short
+
+      # After the agent, so it could compare the previous snapshot with the live spec.
+      - name: Write the new snapshot
+        if: steps.spec.outputs.changed == 'true'
+        run: |
+          mkdir -p "$(dirname "$SNAPSHOT")"
+          cp "$RUNNER_TEMP/openapi.live.json" "$SNAPSHOT"
+          git status --short
+
+      - name: Collect the agent's summary
+        id: notes
+        if: steps.spec.outputs.changed == 'true'
+        env:
+          AI_ENABLED: ${{ steps.ai.outputs.enabled }}
+          AI_OUTCOME: ${{ steps.agent.outcome }}
+        run: |
+          result="$RUNNER_TEMP/agent-result.json"
+          {
+            echo 'text<<NOTES_EOF'
+            if [ "$AI_ENABLED" != "true" ]; then
+              echo "The agent did not run: the \`CURSOR_API_KEY\` secret is not set. Update the tools by hand if the checks below fail."
+            elif [ "$AI_OUTCOME" != "success" ]; then
+              echo "The agent's tool pass failed (see the workflow run). Check the tools by hand."
+            elif [ -s "$result" ]; then
+              # `result` holds all of the agent's messages; the prompt has it end
+              # with "Summary:", and only that part goes in the PR.
+              python3 -c 'import json, sys
+          r = json.load(open(sys.argv[1])).get("result") or ""
+          i = r.rfind("Summary:")
+          print((r[i + len("Summary:"):] if i >= 0 else r).strip() or "The agent finished without a summary.")' "$result" \
+                || echo "The agent finished; its summary could not be read."
+            else
+              echo "The agent finished without a summary."
+            fi
+            echo 'NOTES_EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      # Results go in the PR body; a failure here does not stop the PR.
+      - name: Run the repo checks
+        id: checks
+        if: steps.spec.outputs.changed == 'true'
+        run: |
+          report="$RUNNER_TEMP/checks.md"
+          : > "$report"
+          ok=true
+          run_check() {
+            local label="$1"; shift
+            local out
+            if out="$("$@" 2>&1)"; then
+              echo "- ✅ \`$label\`" >> "$report"
+            else
+              ok=false
+              {
+                echo "- ❌ \`$label\`"
+                echo
+                echo '  ```'
+                printf '%s\n' "$out" | sed 's/^::error[^:]*::/error: /' | tail -n 40 | sed 's/^/  /'
+                echo '  ```'
+              } >> "$report"
+            fi
+            echo "::group::$label"
+            printf '%s\n' "$out"
+            echo "::endgroup::"
+          }
+          run_check "npm run check:api-coverage" npm run check:api-coverage
+          run_check "npm run check:versions" npm run check:versions
+          run_check "npm run typecheck" npm run typecheck
+          run_check "npm test" npm test
+          run_check "npm run build" npm run build
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+          {
+            echo 'text<<CHECKS_EOF'
+            cat "$report"
+            echo 'CHECKS_EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Open or update the sync PR
+        if: steps.spec.outputs.changed == 'true'
+        id: cpr
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: chore/api-sync
+          delete-branch: true
+          add-paths: |
+            api-sync/openapi.snapshot.json
+            src/tools/index.ts
+            src/types/**
+            src/tool-inputs.test.ts
+            src/permissive.test.ts
+            src/server-handler.test.ts
+            README.md
+          commit-message: 'chore(api): sync MCP tools with OutboundSync OpenAPI (${{ steps.spec.outputs.hash }})'
+          title: 'chore(api): sync MCP tools with OutboundSync OpenAPI (${{ steps.spec.outputs.hash }})'
+          body: |
+            Automated by the `API sync` workflow from the live [OutboundSync OpenAPI spec](${{ env.SPEC_URL }}) (canonical hash `${{ steps.spec.outputs.hash }}`${{ steps.spec.outputs.mode == 'bootstrap' && ', bootstrap run: first snapshot, whole tool table audited' || '' }}).
+
+            - **Generated:** `api-sync/openapi.snapshot.json`, the spec canonicalised with `jq -S .`.
+            - **Drafted by the agent (Cursor CLI):** any change to `src/tools/index.ts`, `src/types/`, the tool/schema tests and the README tool table. Review it like any code change: tool names, methods, paths, input rules and annotations.
+
+            ### Agent notes
+
+            ${{ steps.notes.outputs.text }}
+
+            ### Repo checks
+
+            ${{ steps.checks.outputs.text }}
+
+            ### Merging
+
+            GitHub doesn't start CI on PRs opened by this workflow; close and reopen this PR to run `CI`, then merge. Don't bump versions here: after merge, `Release (CalVer)` bumps the version and `Deploy` ships it to https://mcp.outboundsync.com.
+
+            Later runs update this PR in place until it is merged.
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### API sync"
+            echo "Spec: $SPEC_URL (hash ${{ steps.spec.outputs.hash }})"
+            if [ "${{ steps.spec.outputs.changed }}" = "true" ]; then
+              echo "Spec changed (${{ steps.spec.outputs.mode }}) → PR ${{ steps.cpr.outputs.pull-request-url }} (${{ steps.cpr.outputs.pull-request-operation }})"
+              echo "Agent tool pass: ${{ steps.ai.outputs.enabled == 'true' && steps.agent.outcome || 'skipped (no CURSOR_API_KEY)' }}"
+              echo "Repo checks: ${{ steps.checks.outputs.ok == 'true' && 'ok' || 'need attention' }}"
+            elif [ "${{ steps.spec.outputs.changed }}" = "false" ]; then
+              echo "Snapshot already matches the live spec; no PR needed."
+            else
+              echo "Spec fetch or validation failed; nothing synced."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
