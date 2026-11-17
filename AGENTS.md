@@ -10,9 +10,18 @@ Release artifacts must stay in sync: `package.json`, `server.json`, `.cursor-plu
 
 1. Merge shippable changes (`src/`, `Dockerfile`, `fly.toml`, `tsconfig*.json`, etc.) to `main` and wait for CI to pass.
 2. [`.github/workflows/release-calver.yml`](.github/workflows/release-calver.yml) computes the next CalVer (multiple releases per UTC day increment `N`), commits `chore(release): <version>` on `main` with all version fields updated, then tags `v<version>` and opens a GitHub Release. Docs-only merges do not trigger a release. The release commit does not loop: after the tag, there are no commits since `v<version>`.
-3. Deploy manually: `fly deploy`. After deploy, `GET https://mcp.outboundsync.com/health` **must** show the new `version` (read from `package.json` via `src/version.ts`).
+3. [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) runs after the release workflow succeeds on `main` (or by hand from Actions): it checks out the newest `v*` release tag on `main` (a manual run uses the latest `main`), runs `flyctl deploy --remote-only` for the `outboundsync-mcp` Fly app, and waits until `GET https://mcp.outboundsync.com/health` shows the new `version` (read from `package.json` via `src/version.ts`). It skips when `/health` already reports that version (for example after a docs-only merge); run it by hand with `force` to redeploy anyway. It needs the `FLY_API_TOKEN` repository secret (`fly tokens create deploy -a outboundsync-mcp`); without it the job warns and exits 0, and you deploy by hand with `fly deploy`.
 
-`npm run release` / `npm run release:apply` remain for local dry-runs or emergencies. Do **not** add Fly auto-deploy or secrets in this repo unless explicitly requested.
+`npm run release` / `npm run release:apply` remain for local dry-runs or emergencies. Fly auto-deploy (`deploy.yml` + `FLY_API_TOKEN`) was explicitly requested by the repo owner; do **not** add other deploy paths or secrets in this repo unless explicitly requested.
+
+## API sync
+
+The tool table follows the live OpenAPI spec (`https://app.outboundsync.com/api/v1/openapi.json`); see [api-sync/README.md](api-sync/README.md).
+
+- [`.github/workflows/api-sync.yml`](.github/workflows/api-sync.yml) checks the spec every 6 hours against `api-sync/openapi.snapshot.json`. When it changed, a Cursor CLI agent (instructions: [`.github/prompts/api-sync.md`](.github/prompts/api-sync.md)) updates `src/tools/index.ts`, `src/types/**`, the tool/schema tests and the README tool table, and the workflow opens or updates a PR on `chore/api-sync` with the new snapshot. The agent and the repo checks run in a read-only job; a second job with the write token only applies the resulting patch (allowed paths only) and opens the PR, and runs no repo code. Runs skip while an open sync PR already carries the live spec (`force` overrides). Humans review and merge it; the bot never merges or pushes to `main`. No version bump in that PR.
+- `npm run check:api-coverage` (in CI) fails when the tool table doesn't match the snapshot: every operation except discovery ones (`/health/live`, `/health/ready`, `/api/v1/openapi.{json,yaml}`) needs exactly one tool with the same METHOD and path (tool paths are relative to `/api/v1`), and no tool may exist without an operation. It skips with a notice until the first sync PR adds the snapshot.
+- Tool names are `snake_case(operationId)`. Grandfathered aliases, kept exactly: `getRequestMetrics` → `get_requests_metrics`, `getSyncMetrics` → `get_syncs_metrics`, `listDestinationReplyRelays` → `list_reply_relays` (`TOOL_NAME_ALIASES` in `scripts/check-api-coverage.mjs`). New tools follow the rule; don't add aliases.
+- Hand-adding a tool for a new endpoint is fine, but the coverage check only passes once the snapshot includes the operation, so usually let the sync PR do it.
 
 **Deferred (do not implement):** GTM MCP patterns from Databar and ZoomInfo — workflow tools, spend guardrails, Agent Skills, context agents, OAuth. Revisit when more *create/provision* API endpoints exist (e.g. `POST /sources`). See [docs/FUTURE-gtm-mcp-patterns.md](docs/FUTURE-gtm-mcp-patterns.md).
 

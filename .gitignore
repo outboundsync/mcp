@@ -7,3 +7,6 @@ dist/
 
 # macOS
 .DS_Store
+
+# API sync: live spec copy for the agent (never committed)
+api-sync/openapi.live.json

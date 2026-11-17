@@ -1,0 +1,152 @@
+name: Deploy
+
+# Ships to Fly (app outboundsync-mcp, https://mcp.outboundsync.com):
+#   - after `Release (CalVer)` succeeds on main: the newest `v*` release tag on
+#     main (the one that run just created, CalVer bump included). Never a later,
+#     untagged main commit that CI/release have not finished with.
+#   - by hand (Actions → Deploy → Run workflow): the latest main.
+# Deploys with `flyctl deploy --remote-only`, then waits until /health reports
+# the deployed package.json version.
+#
+# Needs the FLY_API_TOKEN secret (a deploy token for this app:
+# `fly tokens create deploy -a outboundsync-mcp`). Without it the job warns and
+# exits 0, so releases keep working while auto-deploy is off.
+#
+# Release (CalVer) also succeeds when it decides no release is needed (for
+# example a docs-only merge). Then /health already reports the newest tag's
+# version and the deploy is skipped; run this workflow by hand with "force" to redeploy anyway.
+
+on:
+  workflow_run:
+    workflows: ["Release (CalVer)"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Deploy main even if /health already reports its version
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-fly-production
+  cancel-in-progress: false
+
+env:
+  FLY_APP: outboundsync-mcp
+  HEALTH_URL: https://mcp.outboundsync.com/health
+
+jobs:
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check for a Fly API token
+        id: token
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          if [ -n "$FLY_API_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Auto-deploy is off::FLY_API_TOKEN is not set, so main was not deployed. Deploy by hand with \`fly deploy\`, or add the secret (fly tokens create deploy -a $FLY_APP) to turn auto-deploy on."
+            {
+              echo "### Deploy skipped"
+              echo "Auto-deploys are off until the \`FLY_API_TOKEN\` repository secret is set."
+              echo "Create one with \`fly tokens create deploy -a $FLY_APP\`. Until then, deploy by hand with \`fly deploy\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Checkout main
+        if: steps.token.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      # workflow_run: deploy the newest release tag on main, not main's tip.
+      - name: Check out the release tag
+        id: ref
+        if: steps.token.outputs.enabled == 'true'
+        env:
+          EVENT: ${{ github.event_name }}
+          RELEASED_FROM: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "workflow_run" ]; then
+            echo "Manual run: deploying main at $(git rev-parse --short HEAD)."
+            echo "ref=main" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          tag="$(git tag --list 'v20*' --merged HEAD --sort=-version:refname | head -n 1)"
+          if [ -z "$tag" ]; then
+            echo "::error title=No release tag::No v* tag on main to deploy."
+            exit 1
+          fi
+          if git merge-base --is-ancestor "$RELEASED_FROM" "$tag"; then
+            echo "$tag includes the commit Release (CalVer) ran for (${RELEASED_FROM:0:7})."
+          else
+            echo "::notice title=No new release::Release (CalVer) cut no tag for ${RELEASED_FROM:0:7}; the newest release is $tag."
+          fi
+          git checkout -q --detach "$tag"
+          version="$(node -p "require('./package.json').version")"
+          if [ "v$version" != "$tag" ]; then
+            echo "::error title=Tag/version mismatch::$tag has package.json version $version."
+            exit 1
+          fi
+          echo "ref=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Decide whether to deploy
+        id: plan
+        if: steps.token.outputs.enabled == 'true'
+        env:
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force || false }}
+          REF: ${{ steps.ref.outputs.ref }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          live="$(curl -fsS --max-time 10 "$HEALTH_URL" | jq -r '.version // empty' || true)"
+          echo "$REF is $version ($(git rev-parse --short HEAD)); $HEALTH_URL reports ${live:-nothing}."
+          if [ "$live" = "$version" ] && [ "$FORCE" != "true" ]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Already deployed::$HEALTH_URL already reports $version; nothing to deploy."
+          else
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up flyctl
+        if: steps.plan.outputs.deploy == 'true'
+        uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
+
+      - name: Deploy to Fly
+        if: steps.plan.outputs.deploy == 'true'
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl deploy --remote-only --app "$FLY_APP"
+
+      - name: Wait for /health to report the new version
+        if: steps.plan.outputs.deploy == 'true'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          deadline=$(( $(date +%s) + 300 ))
+          while :; do
+            live="$(curl -fsS --max-time 10 "$HEALTH_URL" | jq -r '.version // empty' 2>/dev/null || true)"
+            if [ "$live" = "$VERSION" ]; then
+              echo "$HEALTH_URL reports $VERSION."
+              echo "### Deployed $VERSION to $FLY_APP ($HEALTH_URL)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error title=Deploy not live::$HEALTH_URL still reports '${live:-nothing}' 5 minutes after deploying $VERSION."
+              exit 1
+            fi
+            echo "Waiting: $HEALTH_URL reports '${live:-nothing}', want $VERSION."
+            sleep 10
+          done

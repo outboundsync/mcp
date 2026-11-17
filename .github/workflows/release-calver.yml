@@ -82,7 +82,7 @@ jobs:
             ' CHANGELOG.md)
           fi
           if [ -z "${NOTES:-}" ]; then
-            NOTES="Release ${VERSION}. Deploy with \`fly deploy\`; \`/health\` reports package.json version."
+            NOTES="Release ${VERSION}. The Deploy workflow ships it to Fly; \`/health\` reports package.json version."
           fi
           printf '%s\n' "$NOTES" > /tmp/release-notes.md
           gh release create "v${VERSION}" \
