@@ -139,6 +139,8 @@ export const connectionStatus = z.object({
   }),
 });
 
+export const workspaceRole = z.enum(["OWNER", "ADMIN", "MEMBER", "VIEWER"]);
+
 export const meResponse = z
   .object({
     account: z.object({ id: z.number(), email: z.string().nullable() }),
@@ -168,7 +170,17 @@ export const meResponse = z
       syncs: link,
       documentation: link,
       openapi: link,
+      // Present exactly when `workspace` is not null.
+      workspace: link.optional(),
     }),
+    workspace: z
+      .object({
+        id: z.string().describe("Public workspace id (`ws_` plus 20 base62 characters)."),
+        name: z.string(),
+        role: workspaceRole,
+      })
+      .nullable()
+      .describe("The key's workspace, or null for a legacy key."),
   })
   .loose();
 
@@ -681,4 +693,174 @@ export const listBlocklistsInput = z.object({ connectionId: connectionIdFilter }
 export const replayDestinationDeliveryInput = z.object({
   id: positiveId("Destination id (from list_destinations)."),
   deliveryId: positiveId("Delivery id (from list_destination_deliveries or list_deliveries)."),
+});
+
+export const workspacePermission = z.enum([
+  "workspace.read",
+  "workspace.update",
+  "workspace.delete",
+  "members.invite",
+  "members.update_role",
+  "members.remove",
+  "domains.manage",
+  "ownership.transfer",
+  "connections.create",
+  "connections.manage",
+  "sources.write",
+  "sources.delete",
+  "blocklists.write",
+  "reply_relays.write",
+  "destinations.write",
+  "blocklists.delete",
+  "reply_relays.delete",
+  "destinations.delete",
+  "external_api_keys.read",
+  "external_api_keys.create",
+  "external_api_keys.manage",
+  "api_keys.manage",
+  "platform_webhooks.manage",
+  "billing.read",
+  "billing.manage",
+  "setup.write",
+]);
+
+const workspaceSummary = z.object({
+  id: z.string().describe("Public workspace id (`ws_` plus 20 base62 characters)."),
+  name: z.string(),
+  role: workspaceRole,
+});
+
+export const workspaceResponse = workspaceSummary
+  .extend({
+    permissions: z.array(workspacePermission),
+  })
+  .loose();
+
+export const workspaceDomainResource = z
+  .object({
+    domain: z.string(),
+    verified: z.boolean(),
+    discoverable: z.boolean(),
+    autoJoinEnabled: z.boolean(),
+  })
+  .loose();
+
+export const workspaceDomainsResponse = z
+  .object({ domains: z.array(workspaceDomainResource) })
+  .loose();
+
+const workspaceInvitationStatus = z.enum(["pending", "expired", "accepted", "revoked"]);
+
+export const workspaceInvitationResource = z
+  .object({
+    id: z.string().describe("Invitation id (`wsi_...`)."),
+    email: z.string(),
+    role: workspaceRole,
+    status: workspaceInvitationStatus.describe(
+      "`pending` can be accepted. `expired` can be sent again by inviting the same address. `accepted` and `revoked` are final.",
+    ),
+    invitedBy: z.string().nullable().describe("Email of whoever sent it last."),
+    createdAt: z.string(),
+    lastSentAt: z.string(),
+    expiresAt: z.string(),
+    sendCount: z.number().int(),
+    acceptedAt: z.string().nullable(),
+    revokedAt: z.string().nullable(),
+  })
+  .loose();
+
+export const workspaceInvitationsResponse = z
+  .object({ invitations: z.array(workspaceInvitationResource) })
+  .loose();
+
+export const workspaceInvitationResponse = z
+  .object({
+    id: z.string().describe("Invitation id. Use it to cancel the invitation."),
+    email: z.string(),
+    role: workspaceRole,
+    resent: z.boolean().describe("True when an invitation to this address was already open and was sent again."),
+    expiresAt: z.string(),
+  })
+  .loose();
+
+export const workspaceMemberResource = z
+  .object({
+    email: z.string().nullable(),
+    role: workspaceRole,
+  })
+  .loose();
+
+export const workspaceMembersResponse = z
+  .object({ members: z.array(workspaceMemberResource) })
+  .loose();
+
+export const updateWorkspaceInput = z.object({
+  name: z
+    .string()
+    .min(1)
+    .max(80)
+    .describe(
+      'Workspace name. A blank name is NAME_REQUIRED, more than 80 characters is NAME_TOO_LONG, and the name "Create new workspace" is NAME_RESERVED.',
+    ),
+});
+
+export const createWorkspaceDomainInput = z.object({
+  domain: z.string().min(1).describe("Registrable domain, such as acme.com."),
+});
+
+export const workspaceDomainPathInput = z.object({
+  domain: z.string().min(1).describe("Registrable domain, such as acme.com."),
+});
+
+export const updateWorkspaceDomainInput = workspaceDomainPathInput
+  .extend({
+    discoverable: z
+      .boolean()
+      .optional()
+      .describe("When false, auto-join is also turned off. An unverified domain cannot turn this on."),
+    autoJoinEnabled: z
+      .boolean()
+      .optional()
+      .describe("When true, people on this domain can join as Members. An unverified domain cannot turn this on."),
+  })
+  .check((ctx) => {
+    const { discoverable, autoJoinEnabled } = ctx.value;
+    if (typeof discoverable !== "boolean" && typeof autoJoinEnabled !== "boolean") {
+      ctx.issues.push({
+        code: "custom",
+        input: ctx.value,
+        message: "Send discoverable, autoJoinEnabled, or both. Neither flag being a boolean is DOMAIN_PATCH_EMPTY.",
+      });
+    }
+  });
+
+const invitationStatusFilter = z
+  .enum(["open", "pending", "expired", "accepted", "revoked", "all"])
+  .optional()
+  .describe(
+    "`open` (the default) is pending and expired together. `all` includes accepted and cancelled (`revoked`) invitations.",
+  );
+
+export const listWorkspaceInvitationsInput = z.object({
+  status: invitationStatusFilter,
+});
+
+export const createWorkspaceInvitationInput = z.object({
+  email: z.string().min(1).describe("Address that receives the invitation email."),
+  role: workspaceRole.optional().describe("Defaults to MEMBER when omitted."),
+});
+
+export const invitationIdInput = z.object({
+  invitationId: z.string().min(1).describe("Invitation id (`wsi_...`) from the list or the invite call."),
+});
+
+export const workspaceMemberEmailInput = z.object({
+  email: z
+    .string()
+    .min(1)
+    .describe("Member email. Pass the plain address; `@` is percent-encoded in the path."),
+});
+
+export const updateWorkspaceMemberInput = workspaceMemberEmailInput.extend({
+  role: workspaceRole.describe("New role for this member."),
 });

@@ -178,6 +178,47 @@ describe("webhook endpoints", () => {
   });
 });
 
+describe("workspace", () => {
+  it("rejects a blank or over-long workspace name and accepts 80 characters", () => {
+    const schema = inputFor("update_workspace");
+    assert.equal(schema.safeParse({ name: "" }).success, false);
+    assert.equal(schema.safeParse({ name: "a".repeat(81) }).success, false);
+    assert.equal(schema.safeParse({ name: "a".repeat(80) }).success, true);
+    assert.equal(schema.safeParse({ name: "North Studio" }).success, true);
+  });
+
+  it("requires at least one domain flag", () => {
+    const schema = inputFor("update_workspace_domain");
+    assert.equal(schema.safeParse({ domain: "acme.com" }).success, false);
+    assert.equal(schema.safeParse({ domain: "acme.com", discoverable: false }).success, true);
+    assert.equal(schema.safeParse({ domain: "acme.com", autoJoinEnabled: true }).success, true);
+  });
+
+  it("accepts the invitation status filter and rejects an unknown status", () => {
+    const schema = inputFor("list_workspace_invitations");
+    assert.equal(schema.safeParse({}).success, true);
+    assert.equal(schema.safeParse({ status: "open" }).success, true);
+    assert.equal(schema.safeParse({ status: "cancelled" }).success, false);
+  });
+
+  it("requires an invitation email and accepts a role", () => {
+    const schema = inputFor("create_workspace_invitation");
+    assert.equal(schema.safeParse({}).success, false);
+    assert.equal(schema.safeParse({ email: "teammate@acme.com" }).success, true);
+    assert.equal(schema.safeParse({ email: "teammate@acme.com", role: "MEMBER" }).success, true);
+    assert.equal(schema.safeParse({ email: "teammate@acme.com", role: "owner" }).success, false);
+  });
+
+  it("requires a member email and a role to change a role", () => {
+    assert.equal(inputFor("remove_workspace_member").safeParse({ email: "teammate@acme.com" }).success, true);
+    assert.equal(inputFor("update_workspace_member").safeParse({ email: "teammate@acme.com" }).success, false);
+    assert.equal(
+      inputFor("update_workspace_member").safeParse({ email: "teammate@acme.com", role: "ADMIN" }).success,
+      true,
+    );
+  });
+});
+
 describe("platform webhook page sizes", () => {
   it("caps list_events and list_webhook_deliveries at the upstream max of 100", () => {
     assert.equal(inputFor("list_events").safeParse({ limit: 100 }).success, true);
