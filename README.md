@@ -88,7 +88,7 @@ The tool table is kept in step with the live OpenAPI spec by the **API sync** wo
 
 Local endpoint: `http://localhost:3000/mcp`. Health check: `GET /health`.
 
-Unauthenticated discovery (no Bearer required): `GET /.well-known/mcp/server-card.json`, `GET /.well-known/oauth-protected-resource`.
+Unauthenticated discovery (no Bearer required): the [SEP-2127](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2127) Server Card at `GET /mcp/server-card` (also served at the legacy `/.well-known/mcp/server-card.json`), the AI Catalog at `GET /.well-known/ai-catalog.json`, and `GET /.well-known/oauth-protected-resource`.
 
 For local testing you can put `OUTBOUNDSYNC_API_KEY=osapi_...` in your environment **and** set `OUTBOUNDSYNC_ALLOW_ENV_KEY=true`; requests without an Authorization header then fall back to that key.
 
