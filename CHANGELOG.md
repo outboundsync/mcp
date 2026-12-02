@@ -2,6 +2,16 @@
 
 <!-- calver-releases -->
 
+## 2026.12.02.1 — 2026-12-02
+
+### Other
+
+- chore(api): sync MCP tools with OutboundSync OpenAPI (1e7762d) (#16)
+- chore(api): sync MCP tools with OutboundSync OpenAPI (263b2cb) (#15)
+- chore(api): sync MCP tools with OutboundSync OpenAPI (c500c3b) (#14)
+- ci: API sync workflow, API coverage check, and Fly auto-deploy (#13)
+
+
 ## 2026.11.16.1 — 2026-11-16
 
 ### Features
