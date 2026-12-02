@@ -6,6 +6,10 @@ import { pathToFileURL } from "node:url";
 import { envKeyFallbackEnabled, extractBearerToken } from "./auth.js";
 import { createMcpServer } from "./create-mcp-server.js";
 import {
+  AI_CATALOG_MEDIA_TYPE,
+  SERVER_CARD_MEDIA_TYPE,
+  SERVER_CARD_PATH,
+  buildAiCatalog,
   buildMcpServerCard,
   buildOAuthProtectedResource,
 } from "./discovery.js";
@@ -58,12 +62,40 @@ app.get("/", (_req, res) => {
 });
 
 const mcpServerCard = buildMcpServerCard(VERSION);
+const aiCatalog = buildAiCatalog();
 const oauthProtectedResource = buildOAuthProtectedResource();
 
-app.get("/.well-known/mcp/server-card.json", (_req, res) => {
+// SEP-2127 discovery.md: public read-only metadata, so open CORS and an hour of
+// caching. Express adds a weak ETag and answers If-None-Match with 304.
+function setDiscoveryHeaders(res: Response, mediaType: string): void {
+  res.setHeader("Content-Type", `${mediaType}; charset=utf-8`);
+  res.setHeader("Cache-Control", "public, max-age=3600");
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type, If-None-Match");
+  res.setHeader("Access-Control-Expose-Headers", "ETag");
+}
+
+const SERVER_CARD_PATHS = [SERVER_CARD_PATH, "/.well-known/mcp/server-card.json"];
+const DISCOVERY_PATHS = [...SERVER_CARD_PATHS, "/.well-known/ai-catalog.json"];
+
+// If-None-Match is not CORS-safelisted, so browsers preflight revalidations.
+app.options(DISCOVERY_PATHS, (_req, res) => {
+  setDiscoveryHeaders(res, SERVER_CARD_MEDIA_TYPE);
+  res.status(204).end();
+});
+
+app.get(SERVER_CARD_PATHS, (_req, res) => {
+  setDiscoveryHeaders(res, SERVER_CARD_MEDIA_TYPE);
   res.json(mcpServerCard);
 });
 
+app.get("/.well-known/ai-catalog.json", (_req, res) => {
+  setDiscoveryHeaders(res, AI_CATALOG_MEDIA_TYPE);
+  res.json(aiCatalog);
+});
+
+// Pre-merge draft path; the AI Catalog above replaces it.
 app.get("/.well-known/mcp/server-cards.json", (_req, res) => {
   res.json([mcpServerCard]);
 });

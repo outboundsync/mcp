@@ -36,11 +36,13 @@ Unauthenticated on `mcp.outboundsync.com` and `outboundsync.com`:
 
 | Path | Purpose |
 |---|---|
-| `/.well-known/mcp/server-card.json` | MCP Server Card (draft SEP-1649/2127) |
+| `/mcp/server-card` | MCP Server Card ([SEP-2127](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2127), `application/mcp-server-card+json`). MCP host only; this is the recommended location. |
+| `/.well-known/mcp/server-card.json` | Same card at the pre-SEP path, kept for scanners and older listings |
+| `/.well-known/ai-catalog.json` | AI Catalog (v0.9) whose entry points at `https://mcp.outboundsync.com/mcp/server-card` |
 | `/.well-known/oauth-protected-resource` | RFC 9728 PRM — Bearer API keys only (no AS yet) |
 | `GET /health` | Liveness |
 
-Apex also serves `/auth.md`, `/.well-known/api-catalog` (RFC 9727), and the agent discovery manifest. Re-scan with [isitagentready.com](https://isitagentready.com/). Draft card follow-up: [OS-1376](https://linear.app/outboundsync/issue/OS-1376).
+Apex also serves `/auth.md`, `/.well-known/api-catalog` (RFC 9727), and the agent discovery manifest. Re-scan with [isitagentready.com](https://isitagentready.com/). Card aligned with the merged SEP-2127 in [OS-1376](https://linear.app/outboundsync/issue/OS-1376).
 
 ---
 
@@ -97,7 +99,7 @@ Use the shared copy table above. Submit only after D1 (or at least after the pro
 
 - https://smithery.ai/new — paste remote HTTPS URL.
 - Declare auth: bearer / API key (`Authorization: Bearer osapi_...`).
-- If tool auto-scan fails without a key, point at `https://mcp.outboundsync.com/.well-known/mcp/server-card.json` (also on apex).
+- If tool auto-scan fails without a key, point at `https://mcp.outboundsync.com/mcp/server-card` (the same card is at `/.well-known/mcp/server-card.json` on the MCP host and the apex).
 
 ### GitHub topics (when repo is public)
 
