@@ -51,6 +51,23 @@ The server is a thin auth-forwarding proxy: your `Authorization: Bearer osapi_<k
 
 Modern (`2026-07-28`) clients probe `server/discover` first — send the same Bearer header on that request. A 401 on discover is **not** treated as "legacy server"; credentials must be present on every call.
 
+### OAuth (directory clients)
+
+Behind `OAUTH_ENABLED` (OS-1370 / OS-2312), the server is an OAuth 2.1 resource server for claude.ai, ChatGPT/Codex and Cursor. The authorization server is the OutboundSync app (`https://app.outboundsync.com`, RFC 8414 metadata at `/.well-known/oauth-authorization-server`).
+
+- `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` (RFC 9728) name that authorization server.
+- Every unauthenticated `/mcp` request gets `401` with `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource/mcp", scope="read write"`, which starts the client's sign-in.
+- An OAuth access token (`osoat_…`) is **never forwarded** to the API (MCP spec: no token passthrough). The server exchanges it (RFC 8693, as the internal `outboundsync-mcp` client) for a short-lived API token (`osxat_…`), caches it, and calls the API with that. A refused exchange is a `401` with `error="invalid_token"`; an authorization-server outage is a `503`.
+- `osapi_` keys work exactly as before.
+- For ChatGPT, OAuth callers' tools carry `securitySchemes`, and auth failures carry `_meta["mcp/www_authenticate"]`. `GET /.well-known/openai-apps-challenge` serves the `OPENAI_APPS_CHALLENGE` token.
+
+| Env (Fly secrets) | Notes |
+|---|---|
+| `OAUTH_ENABLED` | `true` turns the above on. Off: today's bearer-only behavior. |
+| `OAUTH_MCP_CLIENT_SECRET` | Same value as the app's `OAUTH_MCP_CLIENT_SECRET`. Also sent to the API (`X-OutboundSync-MCP-Auth`) with the caller's `Fly-Client-IP` so the API rate-limits per caller. |
+| `OAUTH_ISSUER` | Default `https://app.outboundsync.com`. |
+| `OPENAI_APPS_CHALLENGE` | OpenAI portal domain-verification token. |
+
 ### Client compatibility
 
 | Client | Header auth | Notes |
@@ -58,7 +75,7 @@ Modern (`2026-07-28`) clients probe `server/discover` first — send the same Be
 | **Cursor** | ✅ | `headers` in `mcp.json` with `${env:OUTBOUNDSYNC_API_KEY}` — see [examples/mcp.json](examples/mcp.json) |
 | **Claude Code** | ✅ | `claude mcp add --transport http` with `--header` — see [examples/claude-code.sh](examples/claude-code.sh) |
 | **MCP Inspector / direct HTTP** | ✅ | Send the header directly |
-| **claude.ai / Claude Desktop remote connectors** | ❌ | These expect OAuth or no auth. Tracked in [OS-1370](https://linear.app/outboundsync/issue/OS-1370). |
+| **claude.ai / Claude Desktop remote connectors** | ❌ | These need OAuth: built behind `OAUTH_ENABLED` (see OAuth above), not yet switched on. Tracked in [OS-1370](https://linear.app/outboundsync/issue/OS-1370). |
 
 ### Security notes
 

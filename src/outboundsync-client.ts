@@ -79,10 +79,23 @@ export interface ApiRequestOptions {
   apiKey: string;
   query?: Record<string, unknown>;
   body?: Record<string, unknown>;
+  /** The MCP caller's address (Fly-Client-IP), relayed so the API rate-limits per caller (OS-2309). */
+  clientIp?: string;
+}
+
+/**
+ * The internal OAuth client secret, sent on every API call when OAuth is configured so the
+ * API trusts the relayed client IP (OS-2309). Same value as OAUTH_MCP_CLIENT_SECRET on the API.
+ */
+function mcpServiceSecret(): string | undefined {
+  const enabled = ["true", "1", "on"].includes((process.env.OAUTH_ENABLED ?? "").trim().toLowerCase());
+  const secret = process.env.OAUTH_MCP_CLIENT_SECRET?.trim();
+  return enabled && secret ? secret : undefined;
 }
 
 export async function apiRequest(options: ApiRequestOptions): Promise<unknown> {
-  const { method, path, apiKey, query, body } = options;
+  const { method, path, apiKey, query, body, clientIp } = options;
+  const serviceSecret = mcpServiceSecret();
   const url = `${baseUrl()}${path}${query ? toQueryString(query) : ""}`;
   // Never interpolate `url` into an error: the query string carries prospect
   // email / profileUrl on /contacts/outreach and would leak into model output.
@@ -99,6 +112,10 @@ export async function apiRequest(options: ApiRequestOptions): Promise<unknown> {
       "User-Agent": USER_AGENT,
     };
     if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (serviceSecret && clientIp) {
+      headers["X-OutboundSync-MCP-Auth"] = serviceSecret;
+      headers["X-OutboundSync-Client-IP"] = clientIp;
+    }
 
     let res: Response;
     try {

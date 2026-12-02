@@ -5,6 +5,7 @@ import { isEmptyRecord, substitutePath } from "./build-request.js";
 import { OutboundSyncApiError } from "./errors.js";
 import { errorResult, successResult } from "./format-tool-result.js";
 import { apiRequest } from "./outboundsync-client.js";
+import { CLIENT_IP_HEADER, toolAuthChallengeMeta, toolSecuritySchemes, type OAuthSettings } from "./oauth.js";
 import { permissiveOutput } from "./types/permissive.js";
 import { allTools } from "./tools/index.js";
 import { VERSION } from "./version.js";
@@ -80,8 +81,14 @@ function queryOrBody(
   }
 }
 
+export interface CreateMcpServerOptions {
+  /** Set when the request authenticated with OAuth (OS-2312): ChatGPT tool auth metadata. */
+  oauth?: OAuthSettings | null;
+}
+
 // Called once per HTTP request — never share an instance across requests.
-export function createMcpServer(): McpServer {
+export function createMcpServer(options: CreateMcpServerOptions = {}): McpServer {
+  const oauth = options.oauth ?? null;
   const server = new McpServer(
     { name: "outboundsync", version: VERSION },
     {
@@ -104,6 +111,8 @@ export function createMcpServer(): McpServer {
         // instead of the SDK discarding the payload. See types/permissive.ts.
         outputSchema: permissiveOutput(tool.outputSchema),
         annotations: { ...defaultAnnotations(tool.method), ...tool.annotations },
+        // ChatGPT shows tool-level sign-in only for tools that declare their OAuth scopes.
+        ...(oauth ? { _meta: { securitySchemes: toolSecuritySchemes(tool.method !== "GET") } } : {}),
       },
       async (args, ctx) => {
         const apiKey = resolveApiKey(ctx);
@@ -115,15 +124,51 @@ export function createMcpServer(): McpServer {
               method: tool.method,
               path,
               apiKey,
+              clientIp: ctx.http?.req?.headers.get(CLIENT_IP_HEADER) ?? undefined,
               ...queryOrBody(tool.method, rest),
             }),
           );
         } catch (err) {
-          return errorResult(err);
+          const result = errorResult(err);
+          const status = err instanceof OutboundSyncApiError ? err.status : undefined;
+          // ChatGPT re-offers sign-in when a failed tool result carries the challenge.
+          return oauth && (status === 401 || status === 403)
+            ? { ...result, _meta: toolAuthChallengeMeta(oauth, status) }
+            : result;
         }
       },
     );
   }
 
+  if (oauth) {
+    advertiseTopLevelSecuritySchemes(server);
+  }
   return server;
+}
+
+type RequestHandler = (request: unknown, extra: unknown) => Promise<unknown>;
+
+/**
+ * OpenAI reads `securitySchemes` on the tool descriptor itself, with `_meta.securitySchemes`
+ * as the mirror (https://developers.openai.com/plugins/reference). The SDK passes only
+ * `_meta` through, so copy it up in the tools/list result. Throws if the SDK stops exposing
+ * the handler, so an SDK upgrade fails the tests instead of silently breaking ChatGPT.
+ */
+function advertiseTopLevelSecuritySchemes(server: McpServer): void {
+  const handlers = (server.server as unknown as { _requestHandlers?: Map<string, RequestHandler> })._requestHandlers;
+  const listTools = handlers?.get("tools/list");
+  if (!handlers || !listTools) {
+    throw new Error("MCP SDK tools/list handler not found");
+  }
+  handlers.set("tools/list", async (request, extra) => {
+    const result = (await listTools(request, extra)) as {
+      tools: Array<Record<string, unknown> & { _meta?: Record<string, unknown> }>;
+    };
+    return {
+      ...result,
+      tools: result.tools.map((tool) =>
+        tool._meta?.securitySchemes ? { ...tool, securitySchemes: tool._meta.securitySchemes } : tool,
+      ),
+    };
+  });
 }
