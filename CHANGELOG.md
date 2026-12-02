@@ -2,6 +2,13 @@
 
 <!-- calver-releases -->
 
+## 2026.12.02.2 — 2026-12-02
+
+### Features
+
+- align Server Card with merged SEP-2127 [OS-1376] (#17)
+
+
 ## 2026.12.02.1 — 2026-12-02
 
 ### Other
