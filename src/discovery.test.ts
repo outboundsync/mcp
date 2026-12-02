@@ -42,6 +42,12 @@ describe("MCP Server Card (SEP-2127)", () => {
     assert.match(MCP_ENDPOINT, /^(https?:\/\/[^\s]+|\{[a-zA-Z_][a-zA-Z0-9_]*\}[^\s]*)$/);
   });
 
+  it("keeps server.json within MCP Registry limits", () => {
+    const serverJson = JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8")) as { description: string };
+    // registry.modelcontextprotocol.io rejects a publish (422) when description is over 100 characters.
+    assert.ok(serverJson.description.length <= 100, `server.json description is ${serverJson.description.length} chars (max 100)`);
+  });
+
   it("declares the Bearer header without a secret value", () => {
     const [header] = card.remotes?.[0]?.headers ?? [];
     assert.equal(header?.name, "Authorization");
