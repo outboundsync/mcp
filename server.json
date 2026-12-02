@@ -3,7 +3,7 @@
   "name": "com.outboundsync/mcp",
   "title": "OutboundSync",
   "description": "OutboundSync API v1 tools: status, outreach, observability, and writes.",
-  "version": "2026.12.02.2",
+  "version": "2026.12.02.3",
   "repository": {
     "url": "https://github.com/outboundsync/mcp",
     "source": "github"

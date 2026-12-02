@@ -2,6 +2,13 @@
 
 <!-- calver-releases -->
 
+## 2026.12.02.3 — 2026-12-02
+
+### Fixes
+
+- [OS-1386] shorten server.json description to the 100-char Registry limit (#19)
+
+
 ## 2026.12.02.2 — 2026-12-02
 
 ### Features
