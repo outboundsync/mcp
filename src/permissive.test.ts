@@ -151,6 +151,19 @@ describe("permissiveOutput", () => {
     assert.equal(result.success, true);
   });
 
+  it("accepts a null workspace and a workspace object on get_me", () => {
+    const me = permissiveOutput(meResponse);
+    assert.equal(me.safeParse({ workspace: null }).success, true);
+    assert.equal(
+      me.safeParse({
+        workspace: { id: "ws_0123456789abcdefghij", name: "North Studio", role: "OWNER" },
+        links: { workspace: { href: "/api/v1/workspace", description: "Workspace" } },
+      }).success,
+      true,
+    );
+    assert.match(JSON.stringify(z.toJSONSchema(me)), /Known values: OWNER, ADMIN, MEMBER, VIEWER/);
+  });
+
   it("still documents property names for the model", () => {
     const json = JSON.stringify(z.toJSONSchema(permissiveOutput(syncsResponse)));
     assert.match(json, /payloadId/);

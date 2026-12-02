@@ -118,9 +118,23 @@ describe("createMcpHandler dual-era smoke", () => {
     );
     const names = allTools.map((tool) => tool.name);
     assert.equal(new Set(names).size, names.length, "tool names must be unique");
-    assert.equal(allTools.length, 37);
+    assert.equal(allTools.length, 49);
     // New tools are appended so the existing prefix stays cache-stable.
-    assert.deepEqual(names.slice(-2), ["get_setup_status", "retry_source_syncs"]);
+    assert.deepEqual(names.slice(35, 37), ["get_setup_status", "retry_source_syncs"]);
+    assert.deepEqual(names.slice(-12), [
+      "get_workspace",
+      "update_workspace",
+      "list_workspace_domains",
+      "create_workspace_domain",
+      "remove_workspace_domain",
+      "update_workspace_domain",
+      "list_workspace_invitations",
+      "create_workspace_invitation",
+      "revoke_workspace_invitation",
+      "list_workspace_members",
+      "remove_workspace_member",
+      "update_workspace_member",
+    ]);
     assert.equal(rpc.result?.cacheScope, "private");
     assert.equal(rpc.result?.ttlMs, TOOLS_LIST_TTL_MS);
   });
@@ -145,6 +159,13 @@ describe("createMcpHandler dual-era smoke", () => {
     assert.equal(annotations("update_webhook")?.destructiveHint, true);
     assert.equal(annotations("delete_webhook")?.destructiveHint, true);
     assert.equal(annotations("rotate_webhook_secret")?.destructiveHint, true);
+    assert.equal(annotations("update_workspace")?.destructiveHint, false);
+    assert.equal(annotations("update_workspace_domain")?.destructiveHint, false);
+    assert.equal(annotations("update_workspace_member")?.destructiveHint, true);
+    assert.equal(annotations("remove_workspace_member")?.destructiveHint, true);
+    assert.equal(annotations("revoke_workspace_invitation")?.destructiveHint, true);
+    assert.equal(annotations("remove_workspace_domain")?.destructiveHint, true);
+    assert.equal(annotations("get_workspace")?.readOnlyHint, true);
     assert.equal(annotations("pause_blocklist")?.idempotentHint, true);
     assert.deepEqual(annotations("retry_source_syncs"), annotations("retry_sync"));
     assert.equal(annotations("get_setup_status")?.readOnlyHint, true);

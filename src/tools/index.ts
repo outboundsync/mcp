@@ -51,12 +51,29 @@ import {
   syncRetryResponse,
   syncsResponse,
   updateWebhookInput,
+  updateWorkspaceDomainInput,
+  updateWorkspaceInput,
+  updateWorkspaceMemberInput,
   webhookDeliveriesResponse,
   webhookEndpointResource,
   webhookEndpointWithSecret,
   webhookIdInput,
   webhookTestResponse,
   webhooksResponse,
+  workspaceDomainPathInput,
+  workspaceDomainResource,
+  workspaceDomainsResponse,
+  workspaceInvitationResource,
+  workspaceInvitationResponse,
+  workspaceInvitationsResponse,
+  workspaceMemberEmailInput,
+  workspaceMemberResource,
+  workspaceMembersResponse,
+  workspaceResponse,
+  createWorkspaceDomainInput,
+  createWorkspaceInvitationInput,
+  invitationIdInput,
+  listWorkspaceInvitationsInput,
 } from "../types/schemas.js";
 
 const WRITE =
@@ -66,6 +83,8 @@ const ACCOUNT_WEBHOOKS =
 const EVENTS_ACCESS =
   " Requires platform webhooks enabled (canUseWebhooks); 403 otherwise. Connection-scoped keys only see their connection's events plus account-level events.";
 const CONNECTION_SCOPED_OK = " Connection-scoped keys can call this.";
+const WORKSPACE_ACCOUNT_KEY =
+  " A connection-scoped key cannot call this (403 FORBIDDEN). A legacy key returns 409 WORKSPACE_REQUIRED.";
 // These writes make OutboundSync POST to a customer-controlled URL.
 const DELIVERS_EXTERNALLY = { openWorldHint: true } as const;
 
@@ -74,7 +93,7 @@ export const allTools: ToolDefinition[] = [
     name: "get_me",
     title: "Get current account",
     description:
-      "Identify the authenticated OutboundSync account: account id/email, API key metadata (scopes, connection scope), accessible CRM connections, and links to related endpoints. Call this first to confirm auth and discover what the key can access.",
+      "Identify the authenticated OutboundSync account: account id/email, API key metadata (scopes, connection scope), accessible CRM connections, the key's workspace (`{ id, name, role }`, or null for a legacy key), and links to related endpoints. `links.workspace` is present only when workspace is not null. Call this first to confirm auth and discover what the key can access.",
     method: "GET",
     path: "/me",
     inputSchema: emptyInput,
@@ -454,5 +473,149 @@ export const allTools: ToolDefinition[] = [
     path: "/sources/{sourceId}/syncs/retry",
     inputSchema: sourceIdInput,
     outputSchema: syncBulkRetryResponse,
+  },
+  {
+    name: "get_workspace",
+    title: "Get workspace",
+    description:
+      "The workspace this key belongs to: public id (`ws_...`), the key owner's role, and that role's permissions. A legacy key returns 409 WORKSPACE_REQUIRED. A workspace key still requires its creator to have api_keys.manage and the workspace to have at least one API-enabled connection. This is the only workspace route a connection-scoped key can call." +
+      CONNECTION_SCOPED_OK,
+    method: "GET",
+    path: "/workspace",
+    inputSchema: emptyInput,
+    outputSchema: workspaceResponse,
+  },
+  {
+    name: "update_workspace",
+    title: "Rename the workspace",
+    description:
+      "Rename the workspace. Requires the workspace.update permission." + WRITE + WORKSPACE_ACCOUNT_KEY,
+    method: "PATCH",
+    path: "/workspace",
+    inputSchema: updateWorkspaceInput,
+    outputSchema: workspaceResponse,
+    // A rename is reversible. PATCH would otherwise be marked destructive.
+    annotations: { destructiveHint: false },
+  },
+  {
+    name: "list_workspace_domains",
+    title: "List workspace email domains",
+    description:
+      "Company email domains that can see this workspace. autoJoinEnabled lets people on that domain join as Members; otherwise they email an owner. Requires workspace.read. The domain row id is not returned." +
+      WORKSPACE_ACCOUNT_KEY,
+    method: "GET",
+    path: "/workspace/domains",
+    inputSchema: emptyInput,
+    outputSchema: workspaceDomainsResponse,
+  },
+  {
+    name: "create_workspace_domain",
+    title: "Allow a workspace email domain",
+    description:
+      "Allow a company email domain to see this workspace. Stored only when the key owner's own email is on that domain; anything else, including a free or consumer domain, is DOMAIN_NOT_ELIGIBLE. A domain claimed by another workspace is DOMAIN_TAKEN. Requires domains.manage." +
+      WRITE +
+      WORKSPACE_ACCOUNT_KEY,
+    method: "POST",
+    path: "/workspace/domains",
+    inputSchema: createWorkspaceDomainInput,
+    outputSchema: workspaceDomainResource,
+  },
+  {
+    name: "remove_workspace_domain",
+    title: "Remove a workspace email domain",
+    description:
+      "Remove an allowed email domain. People who already belong to the workspace stay members. Requires domains.manage." +
+      WRITE +
+      WORKSPACE_ACCOUNT_KEY,
+    method: "DELETE",
+    path: "/workspace/domains/{domain}",
+    inputSchema: workspaceDomainPathInput,
+    outputSchema: workspaceDomainResource,
+  },
+  {
+    name: "update_workspace_domain",
+    title: "Change who on a domain can join",
+    description:
+      "Change discoverable and/or autoJoinEnabled for an allowed email domain. autoJoinEnabled lets people on the domain join as Members. Setting discoverable to false also turns auto-join off. An unverified domain cannot turn either flag on (DOMAIN_UNVERIFIED). Send at least one flag. Requires domains.manage." +
+      WRITE +
+      WORKSPACE_ACCOUNT_KEY,
+    method: "PATCH",
+    path: "/workspace/domains/{domain}",
+    inputSchema: updateWorkspaceDomainInput,
+    outputSchema: workspaceDomainResource,
+    // Toggling join flags is reversible. PATCH would otherwise be marked destructive.
+    annotations: { destructiveHint: false },
+  },
+  {
+    name: "list_workspace_invitations",
+    title: "List workspace invitations",
+    description:
+      "Invitations for this workspace, newest first. Without status, returns the ones that still need someone to act (pending and expired). The accept token is never returned. Requires members.invite." +
+      WORKSPACE_ACCOUNT_KEY,
+    method: "GET",
+    path: "/workspace/invitations",
+    inputSchema: listWorkspaceInvitationsInput,
+    outputSchema: workspaceInvitationsResponse,
+  },
+  {
+    name: "create_workspace_invitation",
+    title: "Invite someone to the workspace",
+    description:
+      "Invite an email address. role defaults to MEMBER. The invitation email is sent to that address; the accept token is not returned. An address that already has an open invitation is sent again (resent is true) with the role from this call. An invitation is recorded only when the email was sent. A 429 RESEND_LIMIT means wait before sending that address again. Requires members.invite." +
+      WRITE +
+      WORKSPACE_ACCOUNT_KEY,
+    method: "POST",
+    path: "/workspace/invitations",
+    inputSchema: createWorkspaceInvitationInput,
+    outputSchema: workspaceInvitationResponse,
+  },
+  {
+    name: "revoke_workspace_invitation",
+    title: "Cancel a workspace invitation",
+    description:
+      "Cancel a pending or expired invitation (`wsi_...`). Its link stops working. The response is the invitation that was cancelled. Requires members.invite." +
+      WRITE +
+      WORKSPACE_ACCOUNT_KEY,
+    method: "DELETE",
+    path: "/workspace/invitations/{invitationId}",
+    inputSchema: invitationIdInput,
+    outputSchema: workspaceInvitationResource,
+  },
+  {
+    name: "list_workspace_members",
+    title: "List workspace members",
+    description:
+      "Email and role for each member. Requires workspace.read. Integer login ids are not returned." +
+      WORKSPACE_ACCOUNT_KEY,
+    method: "GET",
+    path: "/workspace/members",
+    inputSchema: emptyInput,
+    outputSchema: workspaceMembersResponse,
+  },
+  {
+    name: "remove_workspace_member",
+    title: "Remove a workspace member",
+    description:
+      "Remove a member by email. Does not remove an allowed domain. Requires members.remove. 409 LAST_OWNER when this would remove the last owner." +
+      WRITE +
+      WORKSPACE_ACCOUNT_KEY,
+    method: "DELETE",
+    path: "/workspace/members/{email}",
+    inputSchema: workspaceMemberEmailInput,
+    outputSchema: workspaceMemberResource,
+  },
+  {
+    name: "update_workspace_member",
+    title: "Change a member's role",
+    description:
+      "Change a member's role. ROLE_CEILING when the role outranks the caller or an admin tries to change an owner. LAST_OWNER when the change would leave the workspace with no owner. Requires members.update_role." +
+      WRITE +
+      WORKSPACE_ACCOUNT_KEY,
+    method: "PATCH",
+    path: "/workspace/members/{email}",
+    inputSchema: updateWorkspaceMemberInput,
+    outputSchema: workspaceMemberResource,
+    // A role change can remove someone's access, including an owner's.
+    annotations: { destructiveHint: true },
   },
 ];

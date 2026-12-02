@@ -14,11 +14,11 @@ Remote [MCP](https://modelcontextprotocol.io) server for [OutboundSync](https://
 
 Every live `/api/v1` resource route is a tool. `GET /openapi.json` and `GET /openapi.yaml` are omitted (auth-free spec documents, not account resources).
 
-Writes (`retry_sync`, `retry_source_syncs`, destination/webhook replay, blocklist pause/resync, webhook create/update/delete/rotate/test) require a key with the `write` scope. Confirm with the user before calling them.
+Writes (`retry_sync`, `retry_source_syncs`, destination/webhook replay, blocklist pause/resync, webhook create/update/delete/rotate/test, workspace rename, domain allow/update/remove, invitation create/cancel, and member role change/removal) require a key with the `write` scope. Workspace writes also need the matching role permission (`workspace.update`, `domains.manage`, `members.invite`, `members.update_role`, or `members.remove`). Confirm with the user before calling them.
 
 | Tool | API | Use it for |
 |---|---|---|
-| `get_me` | `GET /me` | Auth check, key scope, accessible connections. Call first. |
+| `get_me` | `GET /me` | Auth check, key scope, accessible connections, and workspace (null for a legacy key). Call first. |
 | `get_account_status` | `GET /account/status` | "Is sync working?" — blockers, warnings, per-connection readiness |
 | `get_account_metrics` | `GET /account/metrics` | Volume rollup (`from`+`to`) |
 | `list_connections` | `GET /connections` | CRM connection status and plan capabilities |
@@ -38,8 +38,12 @@ Writes (`retry_sync`, `retry_source_syncs`, destination/webhook replay, blocklis
 | `list_events` / `get_event` | `GET /events*` | Platform event log |
 | `get_setup_status` | `GET /setup` | Setup wizard progress: test sent, live sequencer traffic received |
 | `retry_source_syncs` | `POST /sources/:sourceId/syncs/retry` | Bulk re-queue a source's errors from the last 30 days; once per 24h (`write`) |
+| `get_workspace` / `update_workspace` | `GET` / `PATCH /workspace` | Workspace id, role, and permissions; rename (`write`, `workspace.update`) |
+| `list_workspace_domains` / `create_workspace_domain` / `update_workspace_domain` / `remove_workspace_domain` | `/workspace/domains` | Allowed email domains (`write` + `domains.manage` to change) |
+| `list_workspace_invitations` / `create_workspace_invitation` / `revoke_workspace_invitation` | `/workspace/invitations` | Invite or cancel (`write` + `members.invite` to change) |
+| `list_workspace_members` / `update_workspace_member` / `remove_workspace_member` | `/workspace/members` | Members and roles (`write` + `members.update_role` / `members.remove`) |
 
-Tool order is fixed for stable client/LLM prompt caches. Read tools set `readOnlyHint: true`; every write sets `destructiveHint` explicitly (only `update_webhook`, `delete_webhook`, and `rotate_webhook_secret` are destructive). Observability list tools require `from` and `to` — full ISO-8601 timestamps (`2026-08-01T00:00:00Z`), max 31 days apart, validated locally — and page at most 500 records per call. The three `*_metrics` tools return aggregate counts and accept a date range only, no paging.
+Tool order is fixed for stable client/LLM prompt caches. Read tools set `readOnlyHint: true`; every write sets `destructiveHint` explicitly (destructive: `update_webhook`, `delete_webhook`, `rotate_webhook_secret`, `update_workspace_member`, `remove_workspace_domain`, `revoke_workspace_invitation`, and `remove_workspace_member`). Observability list tools require `from` and `to` — full ISO-8601 timestamps (`2026-08-01T00:00:00Z`), max 31 days apart, validated locally — and page at most 500 records per call. The three `*_metrics` tools return aggregate counts and accept a date range only, no paging.
 
 ## Authentication
 
