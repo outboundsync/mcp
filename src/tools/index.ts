@@ -568,6 +568,8 @@ export const allTools: ToolDefinition[] = [
     path: "/workspace/invitations",
     inputSchema: createWorkspaceInvitationInput,
     outputSchema: workspaceInvitationResponse,
+    // Sends an invitation email to an outside address.
+    annotations: DELIVERS_EXTERNALLY,
   },
   {
     name: "revoke_workspace_invitation",
