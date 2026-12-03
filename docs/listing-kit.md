@@ -127,6 +127,8 @@ Checklist: valid `plugin.json` `name`, description, `variables` schema matches `
 
 ## Explicitly deferred (needs OAuth)
 
+The full submission packets for these (readiness checklist, copy, test cases, demo script, data handling, and per-tool annotation justifications) are in [directory-submissions.md](directory-submissions.md).
+
 | Shelf | Linear | Why deferred |
 |---|---|---|
 | MCP OAuth + AS metadata | [OS-1370](https://linear.app/outboundsync/issue/OS-1370) | Real authorize/token before RFC 8414 / OIDC discovery |
