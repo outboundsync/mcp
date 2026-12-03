@@ -2,6 +2,18 @@
 
 <!-- calver-releases -->
 
+## 2026.12.03.1 — 2026-12-03
+
+### Features
+
+- [OS-1251] add logo and plugin README for Marketplace review (#21)
+
+### Other
+
+- docs(directory): [OS-1371][OS-1372] submission packets + invitation openWorldHint (#22)
+- ci(registry): [OS-1386] publish to the MCP Registry after each deploy (#20)
+
+
 ## 2026.12.02.3 — 2026-12-02
 
 ### Fixes
