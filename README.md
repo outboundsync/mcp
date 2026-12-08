@@ -29,7 +29,7 @@ Writes (`retry_sync`, `retry_source_syncs`, destination/webhook replay, blocklis
 | `retry_sync` | `POST /syncs/:id/retry` | Re-queue one failed CRM sync; no daily limit (`write`) |
 | `list_destinations` / `get_destination` | `GET /destinations*` | Forwarding URLs |
 | `list_destination_deliveries` / `get_destination_delivery_metrics` / `list_deliveries` | `GET .../deliveries*` | Forwarding delivery log |
-| `replay_destination_delivery` | `POST .../deliveries/:id/replay` | Re-send a forwarding delivery (`write`) |
+| `replay_destination_delivery` | `POST .../deliveries/:id/replay` | Re-send a forwarding delivery (`write`). 409 when destinations are off the connection's plan |
 | `list_reply_relays` | `GET /destinations/reply-relays` | Reply-CC catalog |
 | `list_blocklists` | `GET /blocklists` | Blocklist configs |
 | `pause_blocklist` / `resync_blocklist` | `POST /blocklists/:id/*` | Pause or full CRM reload (`write`) |
