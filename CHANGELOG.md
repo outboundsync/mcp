@@ -2,6 +2,32 @@
 
 <!-- calver-releases -->
 
+## 2026.12.15.1 — 2026-12-15
+
+### Other
+
+- chore(api): sync MCP tools with OutboundSync OpenAPI (c540413) (#23)
+
+
+## 2026.12.03.1 — 2026-12-03
+
+### Features
+
+- [OS-1251] add logo and plugin README for Marketplace review (#21)
+
+### Other
+
+- docs(directory): [OS-1371][OS-1372] submission packets + invitation openWorldHint (#22)
+- ci(registry): [OS-1386] publish to the MCP Registry after each deploy (#20)
+
+
+## 2026.12.02.3 — 2026-12-02
+
+### Fixes
+
+- [OS-1386] shorten server.json description to the 100-char Registry limit (#19)
+
+
 ## 2026.12.02.2 — 2026-12-02
 
 ### Features

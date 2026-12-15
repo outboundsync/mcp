@@ -1,0 +1,114 @@
+name: Publish to MCP Registry
+
+# Keeps https://registry.modelcontextprotocol.io in step with what's deployed.
+#   - after `Deploy` succeeds on main: publishes the newest `v*` release tag's
+#     server.json, unless the registry already lists that version as latest.
+#   - by hand (Actions → Publish to MCP Registry → Run workflow): same check.
+#
+# Auth is DNS-based for the `com.outboundsync/*` namespace: an apex TXT record
+# `v=MCPv1; k=ed25519; p=…` on outboundsync.com, and the matching Ed25519 private
+# key (hex) in the MCP_REGISTRY_PRIVATE_KEY secret. Without the secret the job
+# warns and exits 0. To rotate: generate a new key, replace the TXT record
+# (remove the old one), then update the secret.
+
+on:
+  workflow_run:
+    workflows: ["Deploy"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcp-registry-publish
+  cancel-in-progress: false
+
+env:
+  SERVER_NAME: com.outboundsync/mcp
+  REGISTRY: https://registry.modelcontextprotocol.io
+  PUBLISHER_VERSION: v1.8.21
+  # sha256 of mcp-publisher_linux_amd64.tar.gz from registry_1.8.21_checksums.txt
+  PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check for the registry key
+        id: key
+        env:
+          KEY: ${{ secrets.MCP_REGISTRY_PRIVATE_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Registry publish is off::MCP_REGISTRY_PRIVATE_KEY is not set, so the MCP Registry was not updated."
+          fi
+
+      - name: Checkout main
+        if: steps.key.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out the newest release tag
+        if: steps.key.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          tag="$(git tag --list 'v20*' --merged HEAD --sort=-version:refname | head -n 1)"
+          if [ -z "$tag" ]; then
+            echo "::error title=No release tag::No v* tag on main to publish."
+            exit 1
+          fi
+          git checkout -q --detach "$tag"
+          echo "Publishing from $tag."
+
+      - name: Decide whether to publish
+        id: plan
+        if: steps.key.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          version="$(jq -r '.version' server.json)"
+          name="$(jq -r '.name' server.json)"
+          if [ "$name" != "$SERVER_NAME" ]; then
+            echo "::error title=Unexpected server name::server.json name is $name, expected $SERVER_NAME."
+            exit 1
+          fi
+          encoded="$(jq -rn --arg n "$SERVER_NAME" '$n|@uri')"
+          listed="$(curl -fsS --max-time 15 "$REGISTRY/v0.1/servers/$encoded/versions/latest" | jq -r '.server.version // empty' || true)"
+          echo "server.json is $version; the registry lists ${listed:-nothing} as latest."
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$listed" = "$version" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Already published::$SERVER_NAME $version is already the latest registry version."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install mcp-publisher (pinned, checksum-verified)
+        if: steps.plan.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/mcp-publisher.tar.gz \
+            "https://github.com/modelcontextprotocol/registry/releases/download/${PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${PUBLISHER_SHA256}  /tmp/mcp-publisher.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/mcp-publisher.tar.gz -C /tmp mcp-publisher
+          /tmp/mcp-publisher --version
+
+      - name: Publish
+        if: steps.plan.outputs.publish == 'true'
+        env:
+          KEY: ${{ secrets.MCP_REGISTRY_PRIVATE_KEY }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          /tmp/mcp-publisher login dns --domain outboundsync.com --private-key "$KEY"
+          /tmp/mcp-publisher publish server.json
+          echo "### Published $SERVER_NAME $VERSION to the MCP Registry" >> "$GITHUB_STEP_SUMMARY"

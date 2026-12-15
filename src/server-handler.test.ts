@@ -152,8 +152,9 @@ describe("createMcpHandler dual-era smoke", () => {
       idempotentHint: false,
       openWorldHint: false,
     });
-    // These writes make OutboundSync POST to a customer-controlled URL.
-    for (const name of ["test_webhook", "replay_webhook_delivery", "replay_destination_delivery"]) {
+    // These writes make OutboundSync send something outside the account: a POST to a
+    // customer-controlled URL, or an invitation email to an outside address.
+    for (const name of ["test_webhook", "replay_webhook_delivery", "replay_destination_delivery", "create_workspace_invitation"]) {
       assert.equal(annotations(name)?.openWorldHint, true, name);
     }
     assert.equal(annotations("update_webhook")?.destructiveHint, true);

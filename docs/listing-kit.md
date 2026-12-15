@@ -48,6 +48,8 @@ Apex also serves `/auth.md`, `/.well-known/api-catalog` (RFC 9727), and the agen
 
 ## D1 — Official MCP Registry
 
+> **Live and automated (2026-12-02).** `com.outboundsync/mcp` is published. After each successful `Deploy`, [`registry-publish.yml`](../.github/workflows/registry-publish.yml) publishes the newest release tag's `server.json` (if the registry doesn't already list that version). It uses the `MCP_REGISTRY_PRIVATE_KEY` secret, which matches the apex TXT record `v=MCPv1; k=ed25519; …`. The registry rejects a `description` longer than 100 characters; `src/discovery.test.ts` checks that. The manual steps below are only for first-time setup or key rotation.
+
 Prerequisite: production URL live.
 
 1. Confirm schema date still matches [`server.json`](../server.json) `$schema` (or update to the live dated URL under https://static.modelcontextprotocol.io/schemas/).
@@ -124,6 +126,8 @@ Checklist: valid `plugin.json` `name`, description, `variables` schema matches `
 ---
 
 ## Explicitly deferred (needs OAuth)
+
+The full submission packets for these (readiness checklist, copy, test cases, demo script, data handling, and per-tool annotation justifications) are in [directory-submissions.md](directory-submissions.md).
 
 | Shelf | Linear | Why deferred |
 |---|---|---|
