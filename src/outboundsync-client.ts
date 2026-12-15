@@ -1,6 +1,7 @@
 import type { HttpMethod } from "./build-request.js";
 import { toQueryString } from "./build-request.js";
 import { OutboundSyncApiError } from "./errors.js";
+import { OAUTH_EXCHANGED_TOKEN_PREFIX } from "./oauth.js";
 import { VERSION } from "./version.js";
 
 const DEFAULT_BASE_URL = "https://app.outboundsync.com/api/v1";
@@ -50,11 +51,16 @@ async function readBody(res: Response): Promise<unknown> {
   }
 }
 
+/** OAuth callers have no API key to fix: they reconnect the app instead. */
+function isOAuthCaller(apiKey: string): boolean {
+  return apiKey.startsWith(OAUTH_EXCHANGED_TOKEN_PREFIX);
+}
+
 // Each 403 cause has a different fix; match the upstream message so the model
 // relays the right one instead of a generic list.
-function forbiddenRemediation(detail: string | undefined): string {
+function forbiddenRemediation(detail: string | undefined, oauthCaller: boolean): string {
   const text = detail ?? "";
-  if (/account-scoped/i.test(text)) {
+  if (!oauthCaller && /account-scoped/i.test(text)) {
     return `Create an account-scoped key under Platform access → API keys (${API_KEYS_URL}); connection-scoped keys cannot manage platform webhooks.`;
   }
   if (/platform webhooks are not enabled/i.test(text)) {
@@ -62,6 +68,11 @@ function forbiddenRemediation(detail: string | undefined): string {
   }
   if (/block ?lists are not enabled/i.test(text)) {
     return "Block lists are not enabled for this connection's plan. Enable them in the OutboundSync dashboard before resyncing.";
+  }
+  if (oauthCaller) {
+    return /write/i.test(text)
+      ? "This connection is read-only. Reconnect OutboundSync in this app and allow changes."
+      : "The workspace or your role does not allow this. Ask a workspace admin, or OutboundSync support if API access is not enabled for the workspace. Creating an API key will not help.";
   }
   if (/write/i.test(text)) {
     return "This tool needs an API key with the write scope. Keys created under Platform access → API keys are read-only; ask OutboundSync support to issue a write-scoped key.";
@@ -164,6 +175,17 @@ export async function apiRequest(options: ApiRequestOptions): Promise<unknown> {
     const errorBody = await readBody(res);
     const detail = nestMessage(errorBody);
 
+    if (res.status === 401 && isOAuthCaller(apiKey)) {
+      // The API's uniform 401 copy says "Invalid API key", which is wrong for this caller.
+      throw new OutboundSyncApiError(
+        "unauthorized",
+        "Your OutboundSync sign-in expired or was revoked.",
+        401,
+        undefined,
+        "Reconnect OutboundSync in this app and sign in again. Creating an API key will not help.",
+      );
+    }
+
     if (res.status === 401) {
       throw new OutboundSyncApiError(
         "unauthorized",
@@ -180,7 +202,7 @@ export async function apiRequest(options: ApiRequestOptions): Promise<unknown> {
         detail ?? "API access is not enabled for this account.",
         403,
         undefined,
-        forbiddenRemediation(detail),
+        forbiddenRemediation(detail, isOAuthCaller(apiKey)),
       );
     }
 

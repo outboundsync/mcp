@@ -5,7 +5,13 @@ import { isEmptyRecord, substitutePath } from "./build-request.js";
 import { OutboundSyncApiError } from "./errors.js";
 import { errorResult, successResult } from "./format-tool-result.js";
 import { apiRequest } from "./outboundsync-client.js";
-import { CLIENT_IP_HEADER, toolAuthChallengeMeta, toolSecuritySchemes, type OAuthSettings } from "./oauth.js";
+import {
+  CLIENT_IP_HEADER,
+  forgetExchangedToken,
+  toolAuthChallengeMeta,
+  toolSecuritySchemes,
+  type OAuthSettings,
+} from "./oauth.js";
 import { permissiveOutput } from "./types/permissive.js";
 import { allTools } from "./tools/index.js";
 import { VERSION } from "./version.js";
@@ -131,6 +137,9 @@ export function createMcpServer(options: CreateMcpServerOptions = {}): McpServer
         } catch (err) {
           const result = errorResult(err);
           const status = err instanceof OutboundSyncApiError ? err.status : undefined;
+          if (oauth && status === 401) {
+            forgetExchangedToken(apiKey);
+          }
           // ChatGPT re-offers sign-in when a failed tool result carries the challenge.
           return oauth && (status === 401 || status === 403)
             ? { ...result, _meta: toolAuthChallengeMeta(oauth, status) }

@@ -22,6 +22,7 @@ describe("Express /mcp with OAuth on", () => {
   let apiHeaders: Headers[] = [];
   let exchangeAnswer: () => Response;
   let apiStatus = 200;
+  let apiMessage = "Invalid API key";
 
   before(async () => {
     await new Promise<void>((resolve) => {
@@ -41,7 +42,7 @@ describe("Express /mcp with OAuth on", () => {
         const headers = new Headers(init?.headers);
         apiAuthorizations.push(headers.get("authorization") ?? "");
         apiHeaders.push(headers);
-        return new Response(JSON.stringify(apiStatus === 200 ? { account: { id: 1 } } : { message: "Invalid API key" }), {
+        return new Response(JSON.stringify(apiStatus === 200 ? { account: { id: 1 } } : { message: apiMessage }), {
           status: apiStatus,
           headers: { "content-type": "application/json" },
         });
@@ -60,6 +61,7 @@ describe("Express /mcp with OAuth on", () => {
     apiAuthorizations = [];
     apiHeaders = [];
     apiStatus = 200;
+    apiMessage = "Invalid API key";
     resetTokenExchangeCache();
   });
 
@@ -170,6 +172,58 @@ describe("Express /mcp with OAuth on", () => {
     assert.equal(result.isError, true);
     const meta = result._meta as Record<string, string[]>;
     assert.match(meta["mcp/www_authenticate"][0], /error="invalid_token"/);
+  });
+
+  it("makes a client whose connection was revoked sign in again on its next request", async () => {
+    exchangeAnswer = () =>
+      new Response(JSON.stringify({ access_token: "osxat_live", expires_in: 600 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    const before = await mcp("tools/call", "Bearer osoat_good", { name: "get_me", arguments: {} });
+    assert.equal(before.status, 200);
+
+    // Revoked: the API refuses the cached token, and the authorization server refuses a new exchange.
+    apiStatus = 401;
+    exchangeAnswer = () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
+    const refused = await rpcResult(await mcp("tools/call", "Bearer osoat_good", { name: "get_me", arguments: {} }));
+    assert.equal(refused.isError, true);
+
+    const next = await mcp("tools/list", "Bearer osoat_good");
+    assert.equal(next.status, 401);
+    assert.match(next.headers.get("www-authenticate") ?? "", /error="invalid_token"/);
+    assert.equal(tokenCalls, 2);
+  });
+
+  it("tells an OAuth caller to reconnect, never to fix an API key", async () => {
+    exchangeAnswer = () =>
+      new Response(JSON.stringify({ access_token: "osxat_x", expires_in: 600 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    apiStatus = 401;
+    const unauthorized = JSON.stringify(
+      (await rpcResult(await mcp("tools/call", "Bearer osoat_good", { name: "get_me", arguments: {} }))).content,
+    );
+    assert.match(unauthorized, /sign-in expired or was revoked/);
+    assert.match(unauthorized, /Reconnect OutboundSync/);
+    assert.doesNotMatch(unauthorized, /Invalid API key|osapi_|Platform access/);
+
+    apiStatus = 403;
+    apiMessage = "This endpoint requires the 'write' scope";
+    const readOnly = JSON.stringify(
+      (await rpcResult(await mcp("tools/call", "Bearer osoat_good", { name: "get_me", arguments: {} }))).content,
+    );
+    assert.match(readOnly, /Reconnect OutboundSync in this app and allow changes/);
+    assert.doesNotMatch(readOnly, /write-scoped key|Platform access/);
+
+    // API-key callers keep today's guidance.
+    apiStatus = 401;
+    apiMessage = "Invalid API key";
+    const key = JSON.stringify(
+      (await rpcResult(await mcp("tools/call", "Bearer osapi_key", { name: "get_me", arguments: {} }))).content,
+    );
+    assert.match(key, /Platform access/);
   });
 
   it("forwards osapi_ keys unchanged and without OAuth tool metadata", async () => {

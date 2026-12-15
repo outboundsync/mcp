@@ -141,6 +141,20 @@ export function resetTokenExchangeCache(): void {
 }
 
 /**
+ * Drop a cached exchanged token the API just refused (401: the connection was revoked or its user
+ * lost access). The next /mcp request then exchanges again and gets the HTTP 401 that makes clients
+ * restart sign-in, instead of tool errors until the cached token expires. Matches on the exchanged
+ * token, so a newer one cached by a concurrent request is kept. No-op for anything not cached.
+ */
+export function forgetExchangedToken(exchangedToken: string): void {
+  for (const [key, entry] of cache) {
+    if (entry.token === exchangedToken) {
+      cache.delete(key);
+    }
+  }
+}
+
+/**
  * RFC 8693 exchange of an MCP-audience `osoat_` for an API-audience `osxat_`, cached per
  * subject token until shortly before it expires. Never logs either token.
  */

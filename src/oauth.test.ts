@@ -4,6 +4,7 @@ import {
   TokenExchangeError,
   bearerChallenge,
   exchangeAccessToken,
+  forgetExchangedToken,
   oauthSettings,
   protectedResourceMetadata,
   resetTokenExchangeCache,
@@ -84,6 +85,24 @@ describe("exchangeAccessToken (RFC 8693)", () => {
     // Within 30 s of expiry it exchanges again.
     await exchangeAccessToken(settings, "osoat_a", fetchImpl, 580_000);
     assert.equal(calls.length, 2);
+  });
+
+  it("forgets only the exchanged token the API refused", async () => {
+    let issued = 0;
+    const fetchImpl = (async () => {
+      issued += 1;
+      return jsonResponse(200, { access_token: `osxat_${issued}`, expires_in: 600 });
+    }) as unknown as typeof fetch;
+    assert.equal(await exchangeAccessToken(settings, "osoat_a", fetchImpl, 0), "osxat_1");
+    assert.equal(await exchangeAccessToken(settings, "osoat_b", fetchImpl, 0), "osxat_2");
+
+    forgetExchangedToken("osxat_1");
+    assert.equal(await exchangeAccessToken(settings, "osoat_b", fetchImpl, 0), "osxat_2", "other callers keep theirs");
+    assert.equal(await exchangeAccessToken(settings, "osoat_a", fetchImpl, 0), "osxat_3");
+
+    // A late 401 for the old token must not drop its replacement.
+    forgetExchangedToken("osxat_1");
+    assert.equal(await exchangeAccessToken(settings, "osoat_a", fetchImpl, 0), "osxat_3");
   });
 
   it("treats a refused subject token as invalid (401) and anything else as unavailable (503)", async () => {
