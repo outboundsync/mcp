@@ -2,6 +2,13 @@
 
 <!-- calver-releases -->
 
+## 2026.12.15.2 — 2026-12-15
+
+### Features
+
+- [OS-2312] MCP OAuth resource server behind OAUTH_ENABLED (#18)
+
+
 ## 2026.12.15.1 — 2026-12-15
 
 ### Other
