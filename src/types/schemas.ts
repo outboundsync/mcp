@@ -722,6 +722,7 @@ export const workspacePermission = z.enum([
   "billing.read",
   "billing.manage",
   "setup.write",
+  "audit.read",
 ]);
 
 const workspaceSummary = z.object({

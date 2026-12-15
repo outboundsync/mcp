@@ -269,7 +269,10 @@ export const allTools: ToolDefinition[] = [
   {
     name: "replay_destination_delivery",
     title: "Replay a destination delivery",
-    description: "Re-queue an outbound delivery to a forwarding URL." + WRITE + CONNECTION_SCOPED_OK,
+    description:
+      "Re-queue an outbound delivery to a forwarding URL. 409 when destinations are not enabled for the destination's connection (`connections[].capabilities.destinations` is false); nothing is queued." +
+      WRITE +
+      CONNECTION_SCOPED_OK,
     method: "POST",
     path: "/destinations/{id}/deliveries/{deliveryId}/replay",
     inputSchema: replayDestinationDeliveryInput,
