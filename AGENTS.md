@@ -23,7 +23,9 @@ The tool table follows the live OpenAPI spec (`https://app.outboundsync.com/api/
 - Tool names are `snake_case(operationId)`. Grandfathered aliases, kept exactly: `getRequestMetrics` → `get_requests_metrics`, `getSyncMetrics` → `get_syncs_metrics`, `listDestinationReplyRelays` → `list_reply_relays` (`TOOL_NAME_ALIASES` in `scripts/check-api-coverage.mjs`). New tools follow the rule; don't add aliases.
 - Hand-adding a tool for a new endpoint is fine, but the coverage check only passes once the snapshot includes the operation, so usually let the sync PR do it.
 
-**Deferred (do not implement):** GTM MCP patterns from Databar and ZoomInfo — workflow tools, spend guardrails, Agent Skills, context agents, OAuth. Revisit when more *create/provision* API endpoints exist (e.g. `POST /sources`). See [docs/FUTURE-gtm-mcp-patterns.md](docs/FUTURE-gtm-mcp-patterns.md).
+**OAuth is no longer deferred** (Harris, 2026-12-02): `src/oauth.ts` is the resource-server side of the app's authorization server, behind `OAUTH_ENABLED` (OS-1370 / OS-2312; README → OAuth). Never forward an `osoat_` token to the API; it is exchanged for an `osxat_`.
+
+**Deferred (do not implement):** GTM MCP patterns from Databar and ZoomInfo — workflow tools, spend guardrails, Agent Skills, context agents. Revisit when more *create/provision* API endpoints exist (e.g. `POST /sources`). See [docs/FUTURE-gtm-mcp-patterns.md](docs/FUTURE-gtm-mcp-patterns.md).
 
 OutboundSync syncs outbound sequencer events (Smartlead, Instantly, etc.) to a CRM (HubSpot, Salesforce). This MCP server wraps **every live OutboundSync API v1 resource route** (OpenAPI discovery documents are omitted). Writes require a key with the `write` scope.
 

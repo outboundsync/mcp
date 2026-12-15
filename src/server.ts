@@ -13,6 +13,20 @@ import {
   buildMcpServerCard,
   buildOAuthProtectedResource,
 } from "./discovery.js";
+import {
+  CLIENT_IP_HEADER,
+  OAUTH_ACCESS_TOKEN_PREFIX,
+  OAUTH_EXCHANGED_TOKEN_PREFIX,
+  OPENAI_APPS_CHALLENGE_PATH,
+  PRM_PATH,
+  PRM_PATH_INSERT,
+  TokenExchangeError,
+  bearerChallenge,
+  exchangeAccessToken,
+  oauthSettings,
+  protectedResourceMetadata,
+  type OAuthSettings,
+} from "./oauth.js";
 import { VERSION } from "./version.js";
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -29,13 +43,24 @@ function csv(value: string | undefined): string[] | null {
 const allowedHosts = csv(process.env.MCP_ALLOWED_HOSTS) ??
   (IS_PRODUCTION ? ["mcp.outboundsync.com"] : ["localhost", "127.0.0.1", "[::1]"]);
 
-// Browser clients are unsupported until OAuth lands: the default allowlist admits
-// no origin a browser would actually send. Override only deliberately.
+// Browser clients are not supported on /mcp: directory clients (claude.ai, ChatGPT,
+// Cursor) call it server-side, even with OAuth. The default allowlist admits no origin a
+// browser would actually send. Override only deliberately (e.g. a local MCP Inspector).
 const allowedOrigins = csv(process.env.MCP_ALLOWED_ORIGINS) ??
   (IS_PRODUCTION ? ["mcp.outboundsync.com"] : ["localhost", "127.0.0.1", "[::1]"]);
 
+// OS-2312: null unless OAUTH_ENABLED=true and OAUTH_MCP_CLIENT_SECRET are set.
+const oauth = oauthSettings();
+
+function isOAuthRequest(request: globalThis.Request | undefined): boolean {
+  return (request?.headers.get("authorization") ?? "").startsWith(`Bearer ${OAUTH_EXCHANGED_TOKEN_PREFIX}`);
+}
+
 // Dual-era by default (legacy: 'stateless') — serves 2026-07-28 and 2025 clients.
-export const mcpHandler = createMcpHandler(() => createMcpServer());
+// An OAuth caller's tools carry ChatGPT's securitySchemes and auth-failure _meta.
+export const mcpHandler = createMcpHandler((ctx) =>
+  createMcpServer({ oauth: oauth && isOAuthRequest(ctx?.requestInfo) ? oauth : null }),
+);
 const nodeHandler = toNodeHandler(mcpHandler);
 
 // Host/Origin guards are scoped to /mcp only — /health must stay reachable for
@@ -100,22 +125,77 @@ app.get("/.well-known/mcp/server-cards.json", (_req, res) => {
   res.json([mcpServerCard]);
 });
 
-app.get(
-  ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource.json"],
-  (_req, res) => {
-    res.json(oauthProtectedResource);
-  },
-);
+// RFC 9728. With OAuth on it names the authorization server, at the root and at the
+// path-insert URL for the /mcp resource; browser clients read it, so CORS is open.
+const PRM_PATHS = [PRM_PATH, `${PRM_PATH}.json`, ...(oauth ? [PRM_PATH_INSERT] : [])];
+app.options(PRM_PATHS, (_req, res) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Methods", "GET");
+  res.status(204).end();
+});
+app.get(PRM_PATHS, (_req, res) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.json(oauth ? protectedResourceMetadata(oauth) : oauthProtectedResource);
+});
 
-function requireBearerUnlessDevFallback(req: Request, res: Response, next: NextFunction): void {
+// OpenAI app-submission domain verification: the exact portal token as plain text.
+// 404 until OPENAI_APPS_CHALLENGE is set. Never logged.
+app.get(OPENAI_APPS_CHALLENGE_PATH, (_req, res) => {
+  const token = process.env.OPENAI_APPS_CHALLENGE?.trim();
+  if (!token) {
+    res.status(404).json({ error: "Not found" });
+    return;
+  }
+  res.setHeader("Cache-Control", "no-store");
+  res.type("text/plain").send(token);
+});
+
+function challenge(settings: OAuthSettings | null, error?: "invalid_token"): string {
+  return settings
+    ? bearerChallenge(settings, error, error ? "Sign in to OutboundSync again." : undefined)
+    : 'Bearer realm="OutboundSync API"';
+}
+
+/** The caller's address as Fly saw it. Anything the client sent under our header is replaced. */
+function relayClientIp(req: Request): void {
+  const fly = req.headers["fly-client-ip"];
+  const ip = (typeof fly === "string" && fly.trim()) || req.socket.remoteAddress || "";
+  req.headers[CLIENT_IP_HEADER.toLowerCase()] = ip;
+}
+
+/**
+ * Auth gate for /mcp, before the MCP SDK runs.
+ * - No bearer → 401 with the challenge (with OAuth on, it carries resource_metadata so
+ *   claude.ai / ChatGPT / Cursor start their sign-in; a 200 would not).
+ * - OAuth access token (osoat_) → exchanged for an API-audience token that replaces the
+ *   header for this request only. Refused → 401 challenge; AS down → 503, never a pass.
+ * - Anything else (osapi_ keys) → forwarded as before; the API validates it.
+ */
+async function authenticate(req: Request, res: Response, next: NextFunction): Promise<void> {
+  relayClientIp(req);
+  const token = extractBearerToken(req.headers.authorization);
   // Dev may fall back to OUTBOUNDSYNC_API_KEY (see auth.ts); production never does,
   // and the fallback additionally requires an explicit OUTBOUNDSYNC_ALLOW_ENV_KEY opt-in.
   // Modern clients probe server/discover with the same Authorization header —
   // a 401 here is never treated as "legacy server".
-  if (!extractBearerToken(req.headers.authorization) && !envKeyFallbackEnabled()) {
-    res.setHeader("WWW-Authenticate", 'Bearer realm="OutboundSync API"');
+  if (!token && !envKeyFallbackEnabled()) {
+    res.setHeader("WWW-Authenticate", challenge(oauth));
     res.status(401).json({ error: "Missing Authorization header" });
     return;
+  }
+  if (oauth && token?.startsWith(OAUTH_ACCESS_TOKEN_PREFIX)) {
+    try {
+      const exchanged = await exchangeAccessToken(oauth, token);
+      req.headers.authorization = `Bearer ${exchanged}`;
+    } catch (err) {
+      if (err instanceof TokenExchangeError && err.kind === "invalid") {
+        res.setHeader("WWW-Authenticate", challenge(oauth, "invalid_token"));
+        res.status(401).json({ error: "Invalid or expired OutboundSync sign-in" });
+        return;
+      }
+      res.status(503).setHeader("Retry-After", "5").json({ error: "OutboundSync sign-in is temporarily unavailable" });
+      return;
+    }
   }
   next();
 }
@@ -124,7 +204,7 @@ app.all(
   "/mcp",
   hostHeaderValidation(allowedHosts),
   originValidation(allowedOrigins),
-  requireBearerUnlessDevFallback,
+  authenticate,
   // Return the promise: Express 5 routes a rejection to the error handler
   // below. A floating promise would surface as an unhandledRejection and take
   // the whole process (and every in-flight call) down.
