@@ -8,6 +8,7 @@ import { apiRequest } from "./outboundsync-client.js";
 import {
   CLIENT_IP_HEADER,
   forgetExchangedToken,
+  isScopeRefusal,
   toolAuthChallengeMeta,
   toolSecuritySchemes,
   type OAuthSettings,
@@ -140,8 +141,9 @@ export function createMcpServer(options: CreateMcpServerOptions = {}): McpServer
           if (oauth && status === 401) {
             forgetExchangedToken(apiKey);
           }
-          // ChatGPT re-offers sign-in when a failed tool result carries the challenge.
-          return oauth && (status === 401 || status === 403)
+          // ChatGPT re-offers sign-in when a failed tool result carries the challenge, so only send it
+          // when signing in again can help: a dead sign-in (401) or a missing scope.
+          return oauth && err instanceof OutboundSyncApiError && (status === 401 || (status === 403 && isScopeRefusal(err.message)))
             ? { ...result, _meta: toolAuthChallengeMeta(oauth, status) }
             : result;
         }

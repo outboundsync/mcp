@@ -1,7 +1,7 @@
 import type { HttpMethod } from "./build-request.js";
 import { toQueryString } from "./build-request.js";
 import { OutboundSyncApiError } from "./errors.js";
-import { OAUTH_EXCHANGED_TOKEN_PREFIX } from "./oauth.js";
+import { OAUTH_EXCHANGED_TOKEN_PREFIX, isScopeRefusal } from "./oauth.js";
 import { VERSION } from "./version.js";
 
 const DEFAULT_BASE_URL = "https://app.outboundsync.com/api/v1";
@@ -70,7 +70,7 @@ function forbiddenRemediation(detail: string | undefined, oauthCaller: boolean):
     return "Block lists are not enabled for this connection's plan. Enable them in the OutboundSync dashboard before resyncing.";
   }
   if (oauthCaller) {
-    return /write/i.test(text)
+    return isScopeRefusal(detail)
       ? "This connection is read-only. Reconnect OutboundSync in this app and allow changes."
       : "The workspace or your role does not allow this. Ask a workspace admin, or OutboundSync support if API access is not enabled for the workspace. Creating an API key will not help.";
   }

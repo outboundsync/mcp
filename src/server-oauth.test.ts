@@ -226,6 +226,25 @@ describe("Express /mcp with OAuth on", () => {
     assert.match(key, /Platform access/);
   });
 
+  it("asks ChatGPT for sign-in on a missing scope, not on a plan or entitlement refusal", async () => {
+    exchangeAnswer = () =>
+      new Response(JSON.stringify({ access_token: "osxat_x", expires_in: 600 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    apiStatus = 403;
+    apiMessage = "This endpoint requires the 'write' scope";
+    const scope = await rpcResult(await mcp("tools/call", "Bearer osoat_good", { name: "get_me", arguments: {} }));
+    assert.match((scope._meta as Record<string, string[]>)["mcp/www_authenticate"][0], /error="insufficient_scope"/);
+
+    for (const message of ["API access is not enabled for this account", "Platform webhooks are not enabled for this account"]) {
+      apiMessage = message;
+      const refused = await rpcResult(await mcp("tools/call", "Bearer osoat_good", { name: "get_me", arguments: {} }));
+      assert.equal(refused.isError, true);
+      assert.equal((refused._meta as Record<string, unknown> | undefined)?.["mcp/www_authenticate"], undefined, message);
+    }
+  });
+
   it("forwards osapi_ keys unchanged and without OAuth tool metadata", async () => {
     const list = await mcp("tools/list", "Bearer osapi_key");
     assert.equal(list.status, 200);

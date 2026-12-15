@@ -101,6 +101,14 @@ export function toolSecuritySchemes(write: boolean): Array<{ type: "oauth2"; sco
   return [{ type: "oauth2", scopes: write ? ["read", "write"] : ["read"] }];
 }
 
+/**
+ * Whether an API 403 is a missing OAuth scope ("This endpoint requires the 'write' scope"), which
+ * reconnecting can fix. Plan, entitlement and role refusals are not: never ask for sign-in on those.
+ */
+export function isScopeRefusal(message: string | undefined): boolean {
+  return /\bscope\b/i.test(message ?? "");
+}
+
 /** Tool-result `_meta` that makes ChatGPT offer to sign in again after an auth failure. */
 export function toolAuthChallengeMeta(
   settings: OAuthSettings,
