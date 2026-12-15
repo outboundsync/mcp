@@ -2,6 +2,13 @@
 
 <!-- calver-releases -->
 
+## 2026.12.15.1 — 2026-12-15
+
+### Other
+
+- chore(api): sync MCP tools with OutboundSync OpenAPI (c540413) (#23)
+
+
 ## 2026.12.03.1 — 2026-12-03
 
 ### Features
