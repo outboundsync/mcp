@@ -3,7 +3,7 @@
 Paste-ready copy and post-deploy checklist for directory listings.
 **Do not submit until** `https://mcp.outboundsync.com/health` returns ok and a smoke `get_me` succeeds with a real key.
 
-Claude Connectors and OpenAI Plugins are **out of scope** until [OS-1370](https://linear.app/outboundsync/issue/OS-1370) ships.
+OAuth sign-in is live. The Claude and ChatGPT directory packets are in [directory-submissions.md](directory-submissions.md).
 
 ## Shared listing copy
 
@@ -12,10 +12,10 @@ Claude Connectors and OpenAI Plugins are **out of scope** until [OS-1370](https:
 | **Name** | OutboundSync |
 | **Tagline** (≤55 chars) | Sync outbound sequencers to HubSpot & Salesforce |
 | **Short description** (≤100 chars) | OutboundSync API v1 tools: status, outreach, observability, and writes. |
-| **Long description** | OutboundSync MCP wraps the live OutboundSync API v1: pipeline readiness, sequencer paste URLs, prior-outreach lookup, observability (requests/syncs/deliveries), blocklists, and platform webhooks. Write tools (retry, replay, pause/resync, webhook CRUD) require a dashboard API key with the write scope (`Authorization: Bearer osapi_...`). |
+| **Long description** | OutboundSync MCP wraps the live OutboundSync API v1: pipeline readiness, sequencer paste URLs, prior-outreach lookup, observability (requests/syncs/deliveries), blocklists, and platform webhooks. Write tools (retry, replay, pause/resync, webhook CRUD) require the write scope, from a sign-in that allows changes or a dashboard API key. |
 | **MCP URL** | `https://mcp.outboundsync.com/mcp` |
 | **Transport** | Streamable HTTP |
-| **Auth** | Bearer API key (`osapi_...`) via `Authorization` header |
+| **Auth** | OAuth 2.1 sign-in, or a Bearer API key (`osapi_...`) via the `Authorization` header |
 | **Categories** | CRM, Sales, Productivity, Developer tools |
 | **Homepage** | https://outboundsync.com |
 | **Documentation** | https://outboundsync.com/docs/mcp/ |
@@ -39,7 +39,7 @@ Unauthenticated on `mcp.outboundsync.com` and `outboundsync.com`:
 | `/mcp/server-card` | MCP Server Card ([SEP-2127](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2127), `application/mcp-server-card+json`). MCP host only; this is the recommended location. |
 | `/.well-known/mcp/server-card.json` | Same card at the pre-SEP path, kept for scanners and older listings |
 | `/.well-known/ai-catalog.json` | AI Catalog (v0.9) whose entry points at `https://mcp.outboundsync.com/mcp/server-card` |
-| `/.well-known/oauth-protected-resource` | RFC 9728 PRM — Bearer API keys only (no AS yet) |
+| `/.well-known/oauth-protected-resource` | RFC 9728 PRM naming `https://app.outboundsync.com` as the authorization server |
 | `GET /health` | Liveness |
 
 Apex also serves `/auth.md`, `/.well-known/api-catalog` (RFC 9727), and the agent discovery manifest. Re-scan with [isitagentready.com](https://isitagentready.com/). Card aligned with the merged SEP-2127 in [OS-1376](https://linear.app/outboundsync/issue/OS-1376).
@@ -100,7 +100,7 @@ Use the shared copy table above. Submit only after D1 (or at least after the pro
 ### Smithery
 
 - https://smithery.ai/new — paste remote HTTPS URL.
-- Declare auth: bearer / API key (`Authorization: Bearer osapi_...`).
+- Declare auth: OAuth, or bearer / API key (`Authorization: Bearer osapi_...`).
 - If tool auto-scan fails without a key, point at `https://mcp.outboundsync.com/mcp/server-card` (the same card is at `/.well-known/mcp/server-card.json` on the MCP host and the apex).
 
 ### GitHub topics (when repo is public)
@@ -125,15 +125,14 @@ Checklist: valid `plugin.json` `name`, description, `variables` schema matches `
 
 ---
 
-## Explicitly deferred (needs OAuth)
+## Directories that need OAuth
 
 The full submission packets for these (readiness checklist, copy, test cases, demo script, data handling, and per-tool annotation justifications) are in [directory-submissions.md](directory-submissions.md).
 
-| Shelf | Linear | Why deferred |
+| Shelf | Linear | What's left |
 |---|---|---|
-| MCP OAuth + AS metadata | [OS-1370](https://linear.app/outboundsync/issue/OS-1370) | Real authorize/token before RFC 8414 / OIDC discovery |
-| Claude Connectors Directory / platform.claude.com | [OS-1371](https://linear.app/outboundsync/issue/OS-1371) | Authenticated connectors require OAuth 2.0 |
-| OpenAI Plugins (platform.openai.com/plugins) | [OS-1372](https://linear.app/outboundsync/issue/OS-1372) | OAuth 2.1 + domain verification + review demo account |
+| Claude Connectors Directory / platform.claude.com | [OS-1371](https://linear.app/outboundsync/issue/OS-1371) | Submission; see the readiness table in the packet |
+| OpenAI Plugins (platform.openai.com/plugins) | [OS-1372](https://linear.app/outboundsync/issue/OS-1372) | Domain verification, review account, and submission |
 
 Revisit parent [OS-1369](https://linear.app/outboundsync/issue/OS-1369). Tool annotations (`title`, `readOnlyHint`) are already in place.
 

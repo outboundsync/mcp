@@ -109,6 +109,9 @@ export function isScopeRefusal(message: string | undefined): boolean {
   return /\bscope\b/i.test(message ?? "");
 }
 
+/** What a signed-in caller sees for a scope refusal; the API's own copy talks about API keys. */
+export const READ_ONLY_CONNECTION_MESSAGE = "This OutboundSync connection is read-only.";
+
 /** Tool-result `_meta` that makes ChatGPT offer to sign in again after an auth failure. */
 export function toolAuthChallengeMeta(
   settings: OAuthSettings,

@@ -6,7 +6,7 @@ Remote [MCP](https://modelcontextprotocol.io) server for [OutboundSync](https://
 
 **Documentation:** https://outboundsync.com/docs/mcp/
 
-**This is the product MCP** — authenticated (`Authorization: Bearer osapi_…`) and it operates on **your** OutboundSync account data. The marketing site runs a separate, public, read-only [website MCP](https://outboundsync.com/docs/integrations/ai-and-agents/webmcp-and-site-actions/) at `https://outboundsync.com/api/mcp/` for site lookups (integrations, pricing, comparisons, docs) — no API key, no account data.
+**This is the product MCP** — authenticated (OAuth sign-in or `Authorization: Bearer osapi_…`) and it operates on **your** OutboundSync account data. The marketing site runs a separate, public, read-only [website MCP](https://outboundsync.com/docs/integrations/ai-and-agents/webmcp-and-site-actions/) at `https://outboundsync.com/api/mcp/` for site lookups (integrations, pricing, comparisons, docs) — no API key, no account data.
 
 **Protocol:** Serves [MCP `2026-07-28`](https://modelcontextprotocol.io/specification/2026-07-28) and legacy 2025-era clients from the same URL (`createMcpHandler` dual-era / `legacy: 'stateless'`).
 
@@ -14,7 +14,7 @@ Remote [MCP](https://modelcontextprotocol.io) server for [OutboundSync](https://
 
 Every live `/api/v1` resource route is a tool. `GET /openapi.json` and `GET /openapi.yaml` are omitted (auth-free spec documents, not account resources).
 
-Writes (`retry_sync`, `retry_source_syncs`, destination/webhook replay, blocklist pause/resync, webhook create/update/delete/rotate/test, workspace rename, domain allow/update/remove, invitation create/cancel, and member role change/removal) require a key with the `write` scope. Workspace writes also need the matching role permission (`workspace.update`, `domains.manage`, `members.invite`, `members.update_role`, or `members.remove`). Confirm with the user before calling them.
+Writes (`retry_sync`, `retry_source_syncs`, destination/webhook replay, blocklist pause/resync, webhook create/update/delete/rotate/test, workspace rename, domain allow/update/remove, invitation create/cancel, and member role change/removal) require the `write` scope (an API key that has it, or a sign-in with **Allow changes** ticked). Workspace writes also need the matching role permission (`workspace.update`, `domains.manage`, `members.invite`, `members.update_role`, or `members.remove`). Confirm with the user before calling them.
 
 | Tool | API | Use it for |
 |---|---|---|
@@ -47,13 +47,15 @@ Tool order is fixed for stable client/LLM prompt caches. Read tools set `readOnl
 
 ## Authentication
 
-The server is a thin auth-forwarding proxy: your `Authorization: Bearer osapi_<key>` header is passed through to the OutboundSync API, which validates it. Requests without a token get HTTP 401 with `WWW-Authenticate: Bearer realm="OutboundSync API"`.
+Two ways in: sign in with OAuth (Claude, ChatGPT, Cursor on the web; see [OAuth](#oauth-directory-clients)), or send an API key. Step-by-step setup for each app: https://outboundsync.com/docs/mcp/setup/
+
+For API keys, the server is a thin auth-forwarding proxy: your `Authorization: Bearer osapi_<key>` header is passed through to the OutboundSync API, which validates it. Requests without a token get HTTP 401 with `WWW-Authenticate: Bearer realm="OutboundSync API"`.
 
 Modern (`2026-07-28`) clients probe `server/discover` first — send the same Bearer header on that request. A 401 on discover is **not** treated as "legacy server"; credentials must be present on every call.
 
 ### OAuth (directory clients)
 
-Behind `OAUTH_ENABLED` (OS-1370 / OS-2312), the server is an OAuth 2.1 resource server for claude.ai, ChatGPT/Codex and Cursor. The authorization server is the OutboundSync app (`https://app.outboundsync.com`, RFC 8414 metadata at `/.well-known/oauth-authorization-server`).
+On in production since 2026-12-15, behind `OAUTH_ENABLED` (OS-1370 / OS-2312). The server is an OAuth 2.1 resource server for claude.ai, ChatGPT/Codex and Cursor. The authorization server is the OutboundSync app (`https://app.outboundsync.com`, RFC 8414 metadata at `/.well-known/oauth-authorization-server`).
 
 - `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` (RFC 9728) name that authorization server.
 - Every unauthenticated `/mcp` request gets `401` with `WWW-Authenticate: Bearer resource_metadata="…/.well-known/oauth-protected-resource/mcp", scope="read write"`, which starts the client's sign-in.
@@ -70,12 +72,14 @@ Behind `OAUTH_ENABLED` (OS-1370 / OS-2312), the server is an OAuth 2.1 resource 
 
 ### Client compatibility
 
-| Client | Header auth | Notes |
-|---|---|---|
-| **Cursor** | ✅ | `headers` in `mcp.json` with `${env:OUTBOUNDSYNC_API_KEY}` — see [examples/mcp.json](examples/mcp.json) |
-| **Claude Code** | ✅ | `claude mcp add --transport http` with `--header` — see [examples/claude-code.sh](examples/claude-code.sh) |
-| **MCP Inspector / direct HTTP** | ✅ | Send the header directly |
-| **claude.ai / Claude Desktop remote connectors** | ❌ | These need OAuth: built behind `OAUTH_ENABLED` (see OAuth above), not yet switched on. Tracked in [OS-1370](https://linear.app/outboundsync/issue/OS-1370). |
+| Client | Sign-in (OAuth) | API key | Notes |
+|---|---|---|---|
+| **claude.ai / Claude Desktop connectors** | ✅ | Not tested | Add the endpoint as a custom connector. Tested on claude.ai |
+| **ChatGPT** | ✅ | Not tested | Plugins → Add → Add custom MCP server |
+| **Cursor on the web** | ✅ | Not tested | Needs the public client ID `outboundsync-cursor`, no secret |
+| **Cursor desktop** | Not tested | ✅ | `headers` in `mcp.json` with `${env:OUTBOUNDSYNC_API_KEY}` — see [examples/mcp.json](examples/mcp.json) |
+| **Claude Code** | Not tested | ✅ | `claude mcp add --transport http` with `--header` — see [examples/claude-code.sh](examples/claude-code.sh) |
+| **MCP Inspector / direct HTTP** | — | ✅ | Send the header directly |
 
 ### Security notes
 
@@ -149,7 +153,7 @@ The image runs with `NODE_ENV=production` (Host/Origin validation on `/mcp` for 
 
 DNS-rebinding guards (`Host` / `Origin`) apply only to `/mcp`. `/health` and `/` stay open so platform probes can use an internal `Host`. Local/dev allows loopback hostnames on `/mcp` only. Both lists are overridable via `MCP_ALLOWED_HOSTS` / `MCP_ALLOWED_ORIGINS` without a code change.
 
-**Browser clients are not supported.** The default `Origin` allowlist admits no origin a browser would send, and CORS preflight is not handled — so the browser MCP Inspector and web-based clients cannot connect. This is deliberate for a Bearer-token server: it will be revisited with OAuth. Non-browser clients (Cursor, Claude Code, CLI, server-to-server) send no `Origin` header and are unaffected.
+**Browser clients are not supported.** The default `Origin` allowlist admits no origin a browser would send, and CORS preflight is not handled — so the browser MCP Inspector and web-based clients cannot connect. Claude, ChatGPT and Cursor connect from their own servers, so they don't need it. Non-browser clients (Cursor, Claude Code, CLI, server-to-server) send no `Origin` header and are unaffected.
 
 Requests that fail to parse (oversized or malformed bodies) and unknown routes answer with JSON, never HTML, and never include a stack trace.
 
@@ -167,11 +171,11 @@ Registry/directory artifacts are in-repo; submit only after `https://mcp.outboun
 
 | Artifact | Purpose |
 |---|---|
-| [`server.json`](server.json) | Official MCP Registry (`com.outboundsync/mcp`, remote + Bearer header) |
+| [`server.json`](server.json) | Official MCP Registry (`com.outboundsync/mcp`, remote + optional Bearer header) |
 | [`.cursor-plugin/plugin.json`](.cursor-plugin/plugin.json) + [`mcp.json`](mcp.json) | Cursor plugin / cursor.directory |
 | [`glama.json`](glama.json) | Glama ownership claim |
 
-Claude Connectors and OpenAI Plugins require OAuth — see [OS-1369](https://linear.app/outboundsync/issue/OS-1369) / [OS-1370](https://linear.app/outboundsync/issue/OS-1370). Broader GTM MCP patterns (Databar / ZoomInfo) are pinned in [docs/FUTURE-gtm-mcp-patterns.md](docs/FUTURE-gtm-mcp-patterns.md); revisit [OS-1377](https://linear.app/outboundsync/issue/OS-1377) when more API endpoints exist.
+Claude and ChatGPT users can add the server by URL today. The directory listings ([OS-1371](https://linear.app/outboundsync/issue/OS-1371), [OS-1372](https://linear.app/outboundsync/issue/OS-1372)) are separate; see [docs/directory-submissions.md](docs/directory-submissions.md). Broader GTM MCP patterns (Databar / ZoomInfo) are pinned in [docs/FUTURE-gtm-mcp-patterns.md](docs/FUTURE-gtm-mcp-patterns.md); revisit [OS-1377](https://linear.app/outboundsync/issue/OS-1377) when more API endpoints exist.
 
 ## Pre-deploy checklist
 

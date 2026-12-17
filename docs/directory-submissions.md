@@ -4,16 +4,16 @@ Submission packets for the two directories that require OAuth:
 * the Anthropic **Connectors Directory** (claude.ai, Claude Desktop, mobile, Cowork): [OS-1371](https://linear.app/outboundsync/issue/OS-1371)
 * the OpenAI **plugin directory**, shared by ChatGPT and Codex: [OS-1372](https://linear.app/outboundsync/issue/OS-1372)
 
-Neither accepts a Bearer API key. **Don't submit until OAuth ([OS-1370](https://linear.app/outboundsync/issue/OS-1370)) is live in production** and the readiness list below is checked off. Listings that work with an API key (the official MCP Registry, Cursor, the Claude Code and Codex plugins) are covered in [listing-kit.md](listing-kit.md).
+Neither accepts a Bearer API key. OAuth has been live in production since 2026-12-15. **Don't submit until the readiness list below is checked off.** Listings that work with an API key (the official MCP Registry, Cursor, the Claude Code and Codex plugins) are covered in [listing-kit.md](listing-kit.md).
 
 ## Readiness
 
 | Item | Claude | ChatGPT | Status / owner |
 |---|---|---|---|
-| OAuth 2.1 AS live: PKCE S256, DCR + CIMD, `offline_access`, `iss` on authorize responses | ✓ | ✓ | OS-2307–OS-2309, Vitaly |
-| MCP resource server: PRM `authorization_servers`, 401 + `WWW-Authenticate`, per-tool `securitySchemes` | ✓ | ✓ | OS-2312 / mcp#18, Vitaly |
-| Redirect allowlisted: `https://claude.ai/api/mcp/auth_callback` (plus Claude Code loopback) | ✓ | | OS-2307 |
-| Redirect allowlisted: `https://chatgpt.com/connector_platform_oauth_redirect` | | ✓ | OS-2307 |
+| OAuth 2.1 AS live: PKCE S256, DCR + CIMD, `offline_access`, `iss` on authorize responses | ✓ | ✓ | **Done**: live 2026-12-15 |
+| MCP resource server: PRM `authorization_servers`, 401 + `WWW-Authenticate`, per-tool `securitySchemes` | ✓ | ✓ | **Done**: live 2026-12-15 |
+| Redirect allowlisted: `https://claude.ai/api/mcp/auth_callback` (plus Claude Code loopback) | ✓ | | **Done**: claude.ai sign-in tested 2026-12-17 |
+| Redirect allowlisted: `https://chatgpt.com/connector_platform_oauth_redirect` | | ✓ | **Done**: ChatGPT sign-in tested 2026-12-17 |
 | Domain challenge served at `/.well-known/openai-apps-challenge` (`OPENAI_APPS_CHALLENGE`) | | ✓ | mcp#18. Harris sets the token from the portal |
 | Reviewer account: **password** sign-in, no email code, no MFA, no magic link; credentials don't expire during review | ✓ | ✓ (required) | OS-2310, Vitaly |
 | Review workspace with realistic data: a connected sequencer and CRM, recent syncs with a few errors, a webhook, a blocklist; comped, never a customer account | ✓ | ✓ | Harris |
@@ -82,7 +82,7 @@ Neither accepts a Bearer API key. **Don't submit until OAuth ([OS-1370](https://
 ## Data handling
 
 * The MCP server is a stateless proxy. Each tool call is one API v1 request, made with the caller's credential, against the connected account's workspace. The server stores no customer data and never logs tokens.
-* Credentials: OAuth access tokens (after OS-1370) or `osapi_` API keys. Write tools need write scope plus the matching workspace permission.
+* Credentials: OAuth access tokens or `osapi_` API keys. Write tools need write scope plus the matching workspace permission.
 * Tools return OutboundSync's own records: sync status, error reasons, delivery logs, contact outreach history. They may include contact names and emails from the customer's CRM and sequencers.
 * Writes are never retried after a 5xx, so a failed retry or webhook create can't be queued twice.
 

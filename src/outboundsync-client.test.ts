@@ -286,7 +286,7 @@ describe("apiGet", () => {
     const cases: Array<[string, RegExp]> = [
       ["Platform webhooks are not enabled for this account", /admin or support/],
       ["Block lists are not enabled for this connection", /plan/],
-      ["This action requires the write scope", /ask OutboundSync support to issue a write-scoped key/],
+      ["This action requires the write scope", /Create a new key under Platform access → API keys/],
       ["API access is not enabled for this account", /ask OutboundSync support to enable it/],
     ];
     for (const [message, expected] of cases) {
