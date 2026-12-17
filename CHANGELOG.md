@@ -2,6 +2,13 @@
 
 <!-- calver-releases -->
 
+## 2026.12.17.1 — 2026-12-17
+
+### Other
+
+- docs: OAuth sign-in is live; make the API key optional in the listing (OS-2474) (#24)
+
+
 ## 2026.12.15.2 — 2026-12-15
 
 ### Features
