@@ -1,7 +1,7 @@
 import type { HttpMethod } from "./build-request.js";
 import { toQueryString } from "./build-request.js";
 import { OutboundSyncApiError } from "./errors.js";
-import { OAUTH_EXCHANGED_TOKEN_PREFIX, isScopeRefusal } from "./oauth.js";
+import { OAUTH_EXCHANGED_TOKEN_PREFIX, READ_ONLY_CONNECTION_MESSAGE, isScopeRefusal } from "./oauth.js";
 import { VERSION } from "./version.js";
 
 const DEFAULT_BASE_URL = "https://app.outboundsync.com/api/v1";
@@ -71,11 +71,11 @@ function forbiddenRemediation(detail: string | undefined, oauthCaller: boolean):
   }
   if (oauthCaller) {
     return isScopeRefusal(detail)
-      ? "This connection is read-only. Reconnect OutboundSync in this app and allow changes."
+      ? "Reconnect OutboundSync in this app and leave \"Allow changes\" ticked. Creating an API key will not help."
       : "The workspace or your role does not allow this. Ask a workspace admin, or OutboundSync support if API access is not enabled for the workspace. Creating an API key will not help.";
   }
   if (/write/i.test(text)) {
-    return "This tool needs an API key with the write scope. Keys created under Platform access → API keys are read-only; ask OutboundSync support to issue a write-scoped key.";
+    return `This tool needs an API key with the write scope. Create a new key under Platform access → API keys (${API_KEYS_URL}); keys created there include write, but some older keys are read-only.`;
   }
   return "If API access is not enabled for any connection on this account, ask OutboundSync support to enable it; there is no API call for this. Write tools also require a key with the write scope; webhook management requires an account-scoped key.";
 }
@@ -197,12 +197,16 @@ export async function apiRequest(options: ApiRequestOptions): Promise<unknown> {
     }
 
     if (res.status === 403) {
+      const oauthCaller = isOAuthCaller(apiKey);
       throw new OutboundSyncApiError(
         "forbidden",
-        detail ?? "API access is not enabled for this account.",
+        // The API's scope copy says "API key requires the "write" scope", which is wrong for a signed-in app.
+        oauthCaller && isScopeRefusal(detail)
+          ? READ_ONLY_CONNECTION_MESSAGE
+          : (detail ?? "API access is not enabled for this account."),
         403,
         undefined,
-        forbiddenRemediation(detail, isOAuthCaller(apiKey)),
+        forbiddenRemediation(detail, oauthCaller),
       );
     }
 

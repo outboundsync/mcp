@@ -214,7 +214,9 @@ describe("Express /mcp with OAuth on", () => {
     const readOnly = JSON.stringify(
       (await rpcResult(await mcp("tools/call", "Bearer osoat_good", { name: "get_me", arguments: {} }))).content,
     );
-    assert.match(readOnly, /Reconnect OutboundSync in this app and allow changes/);
+    assert.match(readOnly, /This OutboundSync connection is read-only/);
+    assert.match(readOnly, /Reconnect OutboundSync in this app and leave .*Allow changes/);
+    assert.doesNotMatch(readOnly, /API key requires/);
     assert.doesNotMatch(readOnly, /write-scoped key|Platform access/);
 
     // API-key callers keep today's guidance.

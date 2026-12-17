@@ -20,7 +20,7 @@ This server already wraps every live API v1 resource route (reads plus existing 
 - **Two run modes.** Durable workspace artifacts (tables, Flows canvas, team-built flows as tools) vs headless one-shot (run an enrichment/waterfall and return results with no table).
 - **MCP as the product surface.** Discover → inspect (params, **pricing**, remote choice lists) → run. Plus exporters (CRM/destinations) and custom HTTP APIs. Hosted `https://mcp.databar.ai/mcp` leads; npm/GitHub lag.
 - **Spend safety** (the part they are proudest of): `get_user_balance`; safe mode checks balance *before* spending; `DATABAR_MAX_COST_PER_REQUEST`; min-balance block; 24h result cache so repeats do not re-bill; skills that **confirm cost before bulk**.
-- **OAuth + revoke** for Claude Connectors; API key as fallback. Maps to our README: claude.ai remote connectors are blocked until OAuth.
+- **OAuth + revoke** for Claude Connectors; API key as fallback. Shipped 2026-12-15 (see README → OAuth).
 - **Agent Skills** (`SKILL.md`, [agentskills.io](https://agentskills.io/)): teach *composition* (search → details → confirm cost → run), not just tool names. Three-phase load (discovery ~100 tokens, activation under 5k, then execute) so they stay cheap until relevant. We already have a lighter version in [`AGENTS.md`](../AGENTS.md) for the current four tools.
 - **Async hidden in the server.** Poll `task_id` internally; the agent gets results.
 
@@ -90,7 +90,7 @@ Not a backlog. A filter for when write/workflow APIs land.
 | Grounding first (`get_me`) | Keep as session start; analog of `get_gtm_context`. |
 | Context-agent vs dump JSON | “Is this launchable?” synthesis vs raw `/account/status` — only if the API can support it. |
 | Mutating tools only with guardrails | Databar-style confirm + cost/impact before enable/create/export. |
-| OAuth + revoke | Required for Claude Connectors (already deferred in README). |
+| OAuth + revoke | Shipped 2026-12-15 (see README → OAuth). |
 | Do not ship 60 tools | Prefer primitives + skills; expose team-built workflows as tools if we ever have that API. |
 | Pick a write-back stance | Databar: MCP pushes to CRM. ZoomInfo: MCP does not. OutboundSync’s product is sync — likely closer to Databar *once those endpoints exist*. Still read-only until then. |
 

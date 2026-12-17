@@ -77,7 +77,7 @@ import {
 } from "../types/schemas.js";
 
 const WRITE =
-  " Requires an API key with the write scope. 403 if the key is read-only.";
+  " Requires the write scope (an API key that has it, or a sign-in that allows changes). 403 if the connection is read-only.";
 const ACCOUNT_WEBHOOKS =
   " Requires an account-scoped key (not connection-scoped) and platform webhooks enabled (canUseWebhooks).";
 const EVENTS_ACCESS =

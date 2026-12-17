@@ -87,8 +87,8 @@ export function buildMcpServerCard(version: string): McpServerCard {
         headers: [
           {
             name: "Authorization",
-            description: "OutboundSync API key sent as a Bearer token.",
-            isRequired: true,
+            description: "OutboundSync API key sent as a Bearer token. Not needed when the client signs in with OAuth.",
+            isRequired: false,
             isSecret: true,
             value: "Bearer {api_key}",
             variables: {
