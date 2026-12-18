@@ -214,6 +214,9 @@ export const connectionsResponse = z
   })
   .loose();
 
+// ForwardingTimingKind. `immediate` or `delayed` — the same value as `outboundsync.forwarding` on a destination POST.
+const forwardingTiming = (description: string) => z.enum(["immediate", "delayed"]).describe(description);
+
 export const sourcesResponse = z
   .object({
     sources: z.array(
@@ -240,6 +243,12 @@ export const sourcesResponse = z
             description: z.string(),
             eventTypes: z.array(z.string()),
             isDelayed: z.boolean(),
+            forwarding: forwardingTiming(
+              "Immediate or delayed forwarding — same value as outboundsync.forwarding on POSTs to this binding.",
+            ),
+            includeSyncContext: z
+              .boolean()
+              .describe("Per-binding. When true, destination POSTs include an additive outboundsync sibling."),
           }),
         ),
         replyRelay: z
@@ -432,6 +441,16 @@ export const syncBulkRetryResponse = z
   })
   .loose();
 
+const destinationSourceBinding = z.object({
+  sourceId: z.number(),
+  eventTypes: z.array(z.string()),
+  isDelayed: z.boolean(),
+  includeSyncContext: z.boolean(),
+  forwarding: forwardingTiming(
+    "Immediate or delayed forwarding. Same value as outboundsync.forwarding on a destination POST.",
+  ),
+});
+
 export const destinationResource = z.object({
   id: z.number(),
   url: z.string(),
@@ -439,7 +458,15 @@ export const destinationResource = z.object({
   connectionId: z.number(),
   eventTypes: z.array(z.string()),
   isDelayed: z.boolean(),
+  includeSyncContext: z
+    .boolean()
+    .describe("True if any binding has includeSyncContext (same any-binding aggregation as isDelayed)."),
   sourceIds: z.array(z.number()),
+  bindings: z
+    .array(destinationSourceBinding)
+    .describe(
+      "Per-source bindings for this URL. Use this for includeSyncContext and forwarding; the top-level flags are any-binding aggregates.",
+    ),
   createdAt: z.string(),
 });
 
