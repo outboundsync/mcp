@@ -133,7 +133,7 @@ export const allTools: ToolDefinition[] = [
     name: "list_sources",
     title: "List inbound sources",
     description:
-      'Inbound sources with the exact URL to paste into a sequencer (Smartlead, Instantly, ...), platform, sync config, destination bindings, and bound reply relay. Use this to answer "what URL do I paste into my sequencer?".',
+      'Inbound sources with the exact URL to paste into a sequencer (Smartlead, Instantly, ...), platform, sync config, destination bindings (forwarding immediate|delayed and includeSyncContext), and bound reply relay. Use this to answer "what URL do I paste into my sequencer?".',
     method: "GET",
     path: "/sources",
     inputSchema: emptyInput,
@@ -231,7 +231,8 @@ export const allTools: ToolDefinition[] = [
   {
     name: "list_destinations",
     title: "List destinations",
-    description: "Configured forwarding URLs (additional endpoints) bound to accessible sources.",
+    description:
+      "Configured forwarding URLs bound to accessible sources. Per-source truth is bindings[] (sourceId, eventTypes, isDelayed, includeSyncContext, forwarding immediate|delayed). Top-level isDelayed and includeSyncContext are any-binding aggregates.",
     method: "GET",
     path: "/destinations",
     inputSchema: emptyInput,
@@ -240,7 +241,8 @@ export const allTools: ToolDefinition[] = [
   {
     name: "get_destination",
     title: "Get a destination",
-    description: "One forwarding destination by id.",
+    description:
+      "One forwarding destination by id. Per-source truth is bindings[]; top-level isDelayed and includeSyncContext are any-binding aggregates.",
     method: "GET",
     path: "/destinations/{id}",
     inputSchema: destinationIdInput,

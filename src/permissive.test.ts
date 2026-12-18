@@ -7,6 +7,8 @@ import {
   connectionsResponse,
   meResponse,
   setupStatusResponse,
+  destinationResource,
+  destinationsResponse,
   sourcesResponse,
   syncsResponse,
 } from "./types/schemas.js";
@@ -53,11 +55,45 @@ describe("documented shapes (strict)", () => {
         excludeFreeEmailDomains: true,
         salesforceNoCompanyAccount: "SHARED",
       },
-      destinations: [],
+      destinations: [
+        {
+          url: "https://example.com/hook",
+          description: "Clay",
+          eventTypes: ["EMAIL_SENT"],
+          isDelayed: false,
+          forwarding: "immediate",
+          includeSyncContext: true,
+        },
+      ],
       replyRelay: null,
       createdAt: "2026-08-01T00:00:00Z",
     };
     assert.equal(sourcesResponse.safeParse({ sources: [source] }).success, true);
+  });
+
+  it("destination with per-source bindings", () => {
+    const destination = {
+      id: 1,
+      url: "https://example.com/hook",
+      description: "Clay",
+      connectionId: 1,
+      eventTypes: ["EMAIL_SENT", "EMAIL_REPLY"],
+      isDelayed: true,
+      includeSyncContext: false,
+      sourceIds: [9],
+      bindings: [
+        {
+          sourceId: 9,
+          eventTypes: ["EMAIL_SENT"],
+          isDelayed: true,
+          includeSyncContext: false,
+          forwarding: "delayed",
+        },
+      ],
+      createdAt: "2026-08-01T00:00:00Z",
+    };
+    assert.equal(destinationResource.safeParse(destination).success, true);
+    assert.equal(destinationsResponse.safeParse({ destinations: [destination] }).success, true);
   });
 
   it("setup status", () => {
