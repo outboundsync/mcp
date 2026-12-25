@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 
 // Workflows hand actions repo write tokens and deploy secrets; a movable tag
 // lets the action's owner change the code that runs with them.
-const WORKFLOWS_DIR = new URL("../.github/workflows/", import.meta.url).pathname;
+const WORKFLOWS_DIR = fileURLToPath(new URL("../.github/workflows/", import.meta.url));
 const USES_RE = /^\s*(?:-\s+)?uses:\s*["']?([^\s"'#]+)/;
 const PINNED_RE = /^[^@\s]+@[0-9a-f]{40}$/;
 
