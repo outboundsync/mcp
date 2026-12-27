@@ -159,6 +159,8 @@ const cache = new Map<string, CachedToken>();
 const refused = new Map<string, number>();
 /** Caller IP → refused exchanges in the current window. */
 const callerRefusals = new Map<string, { count: number; windowEndsAt: number }>();
+/** Caller IP → exchanges it started that are still waiting on the AS. Each may become a refusal. */
+const callerPending = new Map<string, number>();
 const inFlight = new Map<string, Promise<string>>();
 
 function cacheKey(subjectToken: string): string {
@@ -176,8 +178,17 @@ function setBounded<V>(map: Map<string, V>, key: string, value: V): void {
 }
 
 function callerLimited(caller: string | undefined, now: number): boolean {
-  const entry = caller ? callerRefusals.get(caller) : undefined;
-  return entry !== undefined && entry.windowEndsAt > now && entry.count >= MAX_REFUSALS_PER_CALLER;
+  if (!caller) return false;
+  const entry = callerRefusals.get(caller);
+  const refusals = entry !== undefined && entry.windowEndsAt > now ? entry.count : 0;
+  return refusals + (callerPending.get(caller) ?? 0) >= MAX_REFUSALS_PER_CALLER;
+}
+
+function trackPending(caller: string | undefined, delta: 1 | -1): void {
+  if (!caller) return;
+  const count = (callerPending.get(caller) ?? 0) + delta;
+  if (count > 0) callerPending.set(caller, count);
+  else callerPending.delete(caller);
 }
 
 function recordRefusal(key: string, caller: string | undefined, now: number): void {
@@ -195,6 +206,7 @@ export function resetTokenExchangeCache(): void {
   cache.clear();
   refused.clear();
   callerRefusals.clear();
+  callerPending.clear();
   inFlight.clear();
 }
 
@@ -218,9 +230,10 @@ export function forgetExchangedToken(exchangedToken: string): void {
  *
  * Anyone can send a made-up `osoat_` token, and each exchange holds an AS call for up to 10 s.
  * So a malformed token never reaches the AS, a refused one is refused from memory for a minute,
- * concurrent exchanges of one token share a call, a `caller` IP with too many refusals is
- * rate-limited, and at most MAX_IN_FLIGHT_EXCHANGES calls wait on the AS at once. A token that
- * is already cached is answered before any of those limits.
+ * concurrent exchanges of one token share a call, a `caller` IP with too many refusals (recorded
+ * or still waiting) is rate-limited, and at most MAX_IN_FLIGHT_EXCHANGES calls wait on the AS at
+ * once. A token that is already cached is answered before any of those limits, and one that is due
+ * for refresh but not yet expired is answered from the cache when a limit stops the refresh.
  */
 export async function exchangeAccessToken(
   settings: OAuthSettings,
@@ -237,7 +250,8 @@ export async function exchangeAccessToken(
   if (cached && cached.expiresAt - EXPIRY_SKEW_MS > now) {
     return cached.token;
   }
-  cache.delete(key);
+  const stillValid = cached && cached.expiresAt > now ? cached.token : undefined;
+  if (!stillValid) cache.delete(key);
 
   const refusedUntil = refused.get(key);
   if (refusedUntil !== undefined && refusedUntil > now) {
@@ -250,12 +264,15 @@ export async function exchangeAccessToken(
     return pending;
   }
   if (callerLimited(caller, now)) {
+    if (stillValid) return stillValid;
     throw new TokenExchangeError("rate_limited", "Too many invalid OutboundSync sign-ins from this address.");
   }
   if (inFlight.size >= MAX_IN_FLIGHT_EXCHANGES) {
+    if (stillValid) return stillValid;
     throw new TokenExchangeError("unavailable", "Too many OutboundSync sign-ins are being checked right now.");
   }
 
+  cache.delete(key);
   const exchange = requestExchange(settings, subjectToken, key, fetchImpl, now).catch((err: unknown) => {
     if (err instanceof TokenExchangeError && err.kind === "invalid") {
       recordRefusal(key, caller, now);
@@ -263,9 +280,11 @@ export async function exchangeAccessToken(
     throw err;
   });
   inFlight.set(key, exchange);
+  trackPending(caller, 1);
   try {
     return await exchange;
   } finally {
+    trackPending(caller, -1);
     if (inFlight.get(key) === exchange) inFlight.delete(key);
   }
 }
