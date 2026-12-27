@@ -214,4 +214,59 @@ describe("exchangeAccessToken under a flood of made-up tokens (OS-2549)", () => 
     assert.equal(calls.length, 51);
     assert.equal(await exchangeAccessToken(settings, tok("w50"), fetchImpl, 0, "10.0.1.1"), "osxat_ok", "room again once they finish");
   });
+
+  it("counts a caller's waiting exchanges against its refusal budget", { timeout: 5_000 }, async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { calls, fetchImpl } = counting(refuseAll);
+    const slow = (async (url: string, init: RequestInit) => {
+      await gate;
+      return fetchImpl(url, init);
+    }) as unknown as typeof fetch;
+    const attacker = "198.51.100.9";
+
+    const waiting = Array.from({ length: 20 }, (_, i) =>
+      assert.rejects(exchangeAccessToken(settings, tok(`c${i}`), slow, 0, attacker), isKind("invalid")),
+    );
+    await assert.rejects(exchangeAccessToken(settings, tok("c20"), slow, 0, attacker), isKind("rate_limited"));
+    const other = exchangeAccessToken(settings, tok("o"), slow, 0, "203.0.113.5");
+
+    release();
+    await Promise.all(waiting);
+    await assert.rejects(other, isKind("invalid"));
+    assert.equal(calls.length, 21, "one address never has more than 20 exchanges refused or waiting");
+    await assert.rejects(exchangeAccessToken(settings, tok("c21"), fetchImpl, 0, attacker), isKind("rate_limited"));
+  });
+
+  it("answers a cached token that is due for refresh from the cache when a limit stops the refresh", { timeout: 5_000 }, async () => {
+    const { fetchImpl } = counting((subject) =>
+      subject === tok("good") ? jsonResponse(200, { access_token: "osxat_good", expires_in: 60 }) : refuseAll(),
+    );
+    const caller = "198.51.100.9";
+    assert.equal(await exchangeAccessToken(settings, tok("good"), fetchImpl, 0, caller), "osxat_good");
+    for (let i = 0; i < 20; i += 1) {
+      await assert.rejects(exchangeAccessToken(settings, tok(`r${i}`), fetchImpl, 10_000, caller), isKind("invalid"));
+    }
+
+    assert.equal(await exchangeAccessToken(settings, tok("good"), fetchImpl, 40_000, caller), "osxat_good", "rate-limited caller");
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const slow = (async (url: string, init: RequestInit) => {
+      await gate;
+      return fetchImpl(url, init);
+    }) as unknown as typeof fetch;
+    const waiting = Array.from({ length: 50 }, (_, i) =>
+      exchangeAccessToken(settings, tok(`w${i}`), slow, 40_000, `10.0.0.${i}`).catch(() => undefined),
+    );
+    assert.equal(await exchangeAccessToken(settings, tok("good"), slow, 40_000, "203.0.113.5"), "osxat_good", "in-flight cap full");
+    release();
+    await Promise.all(waiting);
+
+    await assert.rejects(exchangeAccessToken(settings, tok("good"), fetchImpl, 60_001, caller), isKind("rate_limited"), "expired tokens are not served");
+  });
 });
