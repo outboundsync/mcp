@@ -13,6 +13,8 @@ const { app } = await import("./server.js");
 
 const realFetch = globalThis.fetch;
 const MODERN = "2026-07-28";
+/** A well-formed `osoat_` token: the prefix + 43 base62 characters. */
+const tok = (label: string) => `osoat_${label.padEnd(43, "x")}`;
 
 describe("Express /mcp with OAuth on", () => {
   let server: Server;
@@ -124,14 +126,38 @@ describe("Express /mcp with OAuth on", () => {
 
   it("refuses a bad OAuth token with 401 invalid_token before the SDK runs", async () => {
     exchangeAnswer = () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
-    const res = await mcp("tools/list", "Bearer osoat_revoked");
+    const res = await mcp("tools/list", `Bearer ${tok("revoked")}`);
     assert.equal(res.status, 401);
     assert.match(res.headers.get("www-authenticate") ?? "", /error="invalid_token"/);
   });
 
+  it("stops a flood of made-up tokens before it ties up the authorization server (OS-2549)", async () => {
+    exchangeAnswer = () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
+    const malformed = await mcp("tools/list", "Bearer osoat_made-up");
+    assert.equal(malformed.status, 401);
+    assert.equal(tokenCalls, 0, "a malformed token never reaches the authorization server");
+
+    const attacker = { "fly-client-ip": "198.51.100.9" };
+    for (let i = 0; i < 20; i += 1) {
+      assert.equal((await mcp("tools/list", `Bearer ${tok(`fake${i}`)}`, {}, attacker)).status, 401);
+    }
+    const limited = await mcp("tools/list", `Bearer ${tok("fake99")}`, {}, attacker);
+    assert.equal(limited.status, 429);
+    assert.equal(limited.headers.get("retry-after"), "60");
+    assert.equal(tokenCalls, 20);
+
+    exchangeAnswer = () =>
+      new Response(JSON.stringify({ access_token: "osxat_exchanged", expires_in: 600 }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    const real = await mcp("tools/list", `Bearer ${tok("good")}`, {}, { "fly-client-ip": "203.0.113.7" });
+    assert.equal(real.status, 200, "a real user on another address still signs in");
+  });
+
   it("answers 503 (never a pass) when the authorization server is down", async () => {
     exchangeAnswer = () => new Response("bad gateway", { status: 502 });
-    const res = await mcp("tools/list", "Bearer osoat_any");
+    const res = await mcp("tools/list", `Bearer ${tok("any")}`);
     assert.equal(res.status, 503);
   });
 
@@ -141,7 +167,7 @@ describe("Express /mcp with OAuth on", () => {
         status: 200,
         headers: { "content-type": "application/json" },
       });
-    const list = await mcp("tools/list", "Bearer osoat_good");
+    const list = await mcp("tools/list", `Bearer ${tok("good")}`);
     assert.equal(list.status, 200);
     const tools = (await rpcResult(list)).tools as Array<Record<string, unknown>>;
     const getMe = tools.find((tool) => tool.name === "get_me")!;
@@ -149,7 +175,7 @@ describe("Express /mcp with OAuth on", () => {
     const retry = tools.find((tool) => tool.name === "retry_sync")!;
     assert.deepEqual((retry._meta as Record<string, unknown>).securitySchemes, [{ type: "oauth2", scopes: ["read", "write"] }]);
 
-    const call = await mcp("tools/call", "Bearer osoat_good", { name: "get_me", arguments: {} }, {
+    const call = await mcp("tools/call", `Bearer ${tok("good")}`, { name: "get_me", arguments: {} }, {
       "fly-client-ip": "203.0.113.7",
       "x-outboundsync-client-ip": "6.6.6.6",
     });
@@ -167,7 +193,7 @@ describe("Express /mcp with OAuth on", () => {
         headers: { "content-type": "application/json" },
       });
     apiStatus = 401;
-    const call = await mcp("tools/call", "Bearer osoat_good", { name: "get_me", arguments: {} });
+    const call = await mcp("tools/call", `Bearer ${tok("good")}`, { name: "get_me", arguments: {} });
     const result = await rpcResult(call);
     assert.equal(result.isError, true);
     const meta = result._meta as Record<string, string[]>;
@@ -180,16 +206,16 @@ describe("Express /mcp with OAuth on", () => {
         status: 200,
         headers: { "content-type": "application/json" },
       });
-    const before = await mcp("tools/call", "Bearer osoat_good", { name: "get_me", arguments: {} });
+    const before = await mcp("tools/call", `Bearer ${tok("good")}`, { name: "get_me", arguments: {} });
     assert.equal(before.status, 200);
 
     // Revoked: the API refuses the cached token, and the authorization server refuses a new exchange.
     apiStatus = 401;
     exchangeAnswer = () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
-    const refused = await rpcResult(await mcp("tools/call", "Bearer osoat_good", { name: "get_me", arguments: {} }));
+    const refused = await rpcResult(await mcp("tools/call", `Bearer ${tok("good")}`, { name: "get_me", arguments: {} }));
     assert.equal(refused.isError, true);
 
-    const next = await mcp("tools/list", "Bearer osoat_good");
+    const next = await mcp("tools/list", `Bearer ${tok("good")}`);
     assert.equal(next.status, 401);
     assert.match(next.headers.get("www-authenticate") ?? "", /error="invalid_token"/);
     assert.equal(tokenCalls, 2);
@@ -203,7 +229,7 @@ describe("Express /mcp with OAuth on", () => {
       });
     apiStatus = 401;
     const unauthorized = JSON.stringify(
-      (await rpcResult(await mcp("tools/call", "Bearer osoat_good", { name: "get_me", arguments: {} }))).content,
+      (await rpcResult(await mcp("tools/call", `Bearer ${tok("good")}`, { name: "get_me", arguments: {} }))).content,
     );
     assert.match(unauthorized, /sign-in expired or was revoked/);
     assert.match(unauthorized, /Reconnect OutboundSync/);
@@ -212,7 +238,7 @@ describe("Express /mcp with OAuth on", () => {
     apiStatus = 403;
     apiMessage = "This endpoint requires the 'write' scope";
     const readOnly = JSON.stringify(
-      (await rpcResult(await mcp("tools/call", "Bearer osoat_good", { name: "get_me", arguments: {} }))).content,
+      (await rpcResult(await mcp("tools/call", `Bearer ${tok("good")}`, { name: "get_me", arguments: {} }))).content,
     );
     assert.match(readOnly, /This OutboundSync connection is read-only/);
     assert.match(readOnly, /Reconnect OutboundSync in this app and leave .*Allow changes/);
@@ -236,12 +262,12 @@ describe("Express /mcp with OAuth on", () => {
       });
     apiStatus = 403;
     apiMessage = "This endpoint requires the 'write' scope";
-    const scope = await rpcResult(await mcp("tools/call", "Bearer osoat_good", { name: "get_me", arguments: {} }));
+    const scope = await rpcResult(await mcp("tools/call", `Bearer ${tok("good")}`, { name: "get_me", arguments: {} }));
     assert.match((scope._meta as Record<string, string[]>)["mcp/www_authenticate"][0], /error="insufficient_scope"/);
 
     for (const message of ["API access is not enabled for this account", "Platform webhooks are not enabled for this account"]) {
       apiMessage = message;
-      const refused = await rpcResult(await mcp("tools/call", "Bearer osoat_good", { name: "get_me", arguments: {} }));
+      const refused = await rpcResult(await mcp("tools/call", `Bearer ${tok("good")}`, { name: "get_me", arguments: {} }));
       assert.equal(refused.isError, true);
       assert.equal((refused._meta as Record<string, unknown> | undefined)?.["mcp/www_authenticate"], undefined, message);
     }

@@ -20,6 +20,7 @@ import {
   OPENAI_APPS_CHALLENGE_PATH,
   PRM_PATH,
   PRM_PATH_INSERT,
+  REFUSAL_WINDOW_SECONDS,
   TokenExchangeError,
   bearerChallenge,
   exchangeAccessToken,
@@ -184,17 +185,37 @@ async function authenticate(req: Request, res: Response, next: NextFunction): Pr
     return;
   }
   if (oauth && token?.startsWith(OAUTH_ACCESS_TOKEN_PREFIX)) {
+    const callerIp = req.headers[CLIENT_IP_HEADER.toLowerCase()];
     try {
-      const exchanged = await exchangeAccessToken(oauth, token);
+      const exchanged = await exchangeAccessToken(
+        oauth,
+        token,
+        fetch,
+        Date.now(),
+        typeof callerIp === "string" && callerIp ? callerIp : undefined,
+      );
       req.headers.authorization = `Bearer ${exchanged}`;
     } catch (err) {
-      if (err instanceof TokenExchangeError && err.kind === "invalid") {
-        res.setHeader("WWW-Authenticate", challenge(oauth, "invalid_token"));
-        res.status(401).json({ error: "Invalid or expired OutboundSync sign-in" });
-        return;
+      const kind = err instanceof TokenExchangeError ? err.kind : "unavailable";
+      switch (kind) {
+        case "invalid":
+          res.setHeader("WWW-Authenticate", challenge(oauth, "invalid_token"));
+          res.status(401).json({ error: "Invalid or expired OutboundSync sign-in" });
+          return;
+        case "rate_limited":
+          res
+            .status(429)
+            .setHeader("Retry-After", String(REFUSAL_WINDOW_SECONDS))
+            .json({ error: "Too many invalid OutboundSync sign-ins. Try again later." });
+          return;
+        case "unavailable":
+          res.status(503).setHeader("Retry-After", "5").json({ error: "OutboundSync sign-in is temporarily unavailable" });
+          return;
+        default: {
+          const unhandled: never = kind;
+          throw new Error(`Unhandled token exchange error: ${String(unhandled)}`);
+        }
       }
-      res.status(503).setHeader("Retry-After", "5").json({ error: "OutboundSync sign-in is temporarily unavailable" });
-      return;
     }
   }
   next();
