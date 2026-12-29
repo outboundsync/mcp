@@ -107,6 +107,17 @@ describe("date range bounds", () => {
   });
 });
 
+describe("sync status filter", () => {
+  it("accepts held and rejects an unknown status", () => {
+    const list = inputFor("list_syncs");
+    assert.equal(list.safeParse({ from: FROM, to: TO, status: "held" }).success, true);
+    assert.equal(list.safeParse({ from: FROM, to: TO, status: "error" }).success, true);
+    assert.equal(list.safeParse({ from: FROM, to: TO, status: "paused" }).success, false);
+    const source = inputFor("list_source_syncs");
+    assert.equal(source.safeParse({ sourceId: 1, from: FROM, to: TO, status: "held" }).success, true);
+  });
+});
+
 describe("metrics tools", () => {
   // These endpoints return aggregate counts; the API accepts only a date range.
   it("do not accept paging or status filters", () => {

@@ -113,7 +113,7 @@ export const allTools: ToolDefinition[] = [
     name: "get_account_metrics",
     title: "Get account metrics",
     description:
-      "One-shot volume rollup for a date range: inbound requests, CRM syncs, and destination deliveries. from/to are required (ISO-8601, max 31 days).",
+      "One-shot volume rollup for a date range: inbound requests, CRM syncs (success, warning, error, held), and destination deliveries. from/to are required (ISO-8601, max 31 days). `held` is events received while the source had CRM sync turned off; not failures.",
     method: "GET",
     path: "/account/metrics",
     inputSchema: metricsQueryInput,
@@ -133,7 +133,7 @@ export const allTools: ToolDefinition[] = [
     name: "list_sources",
     title: "List inbound sources",
     description:
-      'Inbound sources with the exact URL to paste into a sequencer (Smartlead, Instantly, ...), platform, sync config, destination bindings, and bound reply relay. Use this to answer "what URL do I paste into my sequencer?".',
+      'Inbound sources with the exact URL to paste into a sequencer (Smartlead, Instantly, ...), platform, sync config, destination bindings (including forwarding and includeSyncContext), and bound reply relay. Use this to answer "what URL do I paste into my sequencer?". When syncEnabled is false, inbound events are logged but not synced: they are held, or error if the connection is unpaid or paused.',
     method: "GET",
     path: "/sources",
     inputSchema: emptyInput,
@@ -182,7 +182,7 @@ export const allTools: ToolDefinition[] = [
     name: "list_syncs",
     title: "List CRM syncs",
     description:
-      "CRM sync attempts for accessible connections. Requires from and to. Optional status (success|warning|error), sourceId, connectionId, cursor, limit.",
+      "CRM sync attempts for accessible connections. Requires from and to. Optional status (success|warning|error|held), sourceId, connectionId, cursor, limit. `error` does not include events held while a source had CRM sync turned off; use `held` for those. `held` is not a failure.",
     method: "GET",
     path: "/syncs",
     inputSchema: listSyncsInput,
@@ -191,7 +191,8 @@ export const allTools: ToolDefinition[] = [
   {
     name: "get_sync",
     title: "Get a CRM sync",
-    description: "One CRM sync attempt by id.",
+    description:
+      "One CRM sync attempt by id. Status may be success, warning, error, or held. A held sync was received while the source had CRM sync turned off; it is not a failure.",
     method: "GET",
     path: "/syncs/{id}",
     inputSchema: syncIdInput,
@@ -201,7 +202,7 @@ export const allTools: ToolDefinition[] = [
     name: "get_syncs_metrics",
     title: "Get CRM sync metrics",
     description:
-      "Counts of sync success/warning/error in a date range. Requires from and to (ISO-8601, max 31 days). Optional sourceId, connectionId. Aggregate only — not paginated.",
+      "Counts of sync success/warning/error/held in a date range. Requires from and to (ISO-8601, max 31 days). Optional sourceId, connectionId. Aggregate only — not paginated. `held` is events received while the source had CRM sync turned off; not failures. success + warning + error + held equals the number of syncs listed for the same filters.",
     method: "GET",
     path: "/syncs/metrics",
     inputSchema: syncMetricsInput,
@@ -210,7 +211,8 @@ export const allTools: ToolDefinition[] = [
   {
     name: "list_source_syncs",
     title: "List syncs for a source",
-    description: "CRM sync attempts for one source. Requires sourceId, from, and to.",
+    description:
+      "CRM sync attempts for one source. Requires sourceId, from, and to. Optional status (success|warning|error|held), connectionId, cursor, limit. `error` does not include held events; use `held` for those.",
     method: "GET",
     path: "/sources/{sourceId}/syncs",
     inputSchema: listSourceSyncsInput,
@@ -220,7 +222,7 @@ export const allTools: ToolDefinition[] = [
     name: "retry_sync",
     title: "Retry a failed CRM sync",
     description:
-      "Re-queue one failed CRM sync (HubSpot/Salesforce only; status error — success and warning are not eligible). Enqueue only: the retry updates this same sync id, so read it again with get_sync after the worker runs. No daily limit. Use this on one recorded error to confirm a fix before retry_source_syncs. 409 when not eligible (e.g. sync paused, payload no longer available)." +
+      "Re-queue one failed or held CRM sync (HubSpot/Salesforce only; status error or held — success and warning are not eligible). A held sync can be retried once CRM sync is back on for its source. Enqueue only: the retry updates this same sync id, so read it again with get_sync after the worker runs. No daily limit. Use this on one recorded error to confirm a fix before retry_source_syncs. 409 when not eligible (e.g. sync turned off for this source, payload no longer available)." +
       WRITE +
       CONNECTION_SCOPED_OK,
     method: "POST",
@@ -231,7 +233,8 @@ export const allTools: ToolDefinition[] = [
   {
     name: "list_destinations",
     title: "List destinations",
-    description: "Configured forwarding URLs (additional endpoints) bound to accessible sources.",
+    description:
+      "Configured forwarding URLs (additional endpoints) bound to accessible sources. Per-source truth is bindings[] (sourceId, eventTypes, isDelayed, includeSyncContext, forwarding). Top-level isDelayed and includeSyncContext are any-binding aggregates. forwarding is immediate or delayed.",
     method: "GET",
     path: "/destinations",
     inputSchema: emptyInput,
@@ -240,7 +243,8 @@ export const allTools: ToolDefinition[] = [
   {
     name: "get_destination",
     title: "Get a destination",
-    description: "One forwarding destination by id.",
+    description:
+      "One forwarding destination by id, including per-source bindings (includeSyncContext and forwarding).",
     method: "GET",
     path: "/destinations/{id}",
     inputSchema: destinationIdInput,
@@ -469,7 +473,7 @@ export const allTools: ToolDefinition[] = [
     name: "retry_source_syncs",
     title: "Bulk-retry failed CRM syncs for a source",
     description:
-      "Re-queue every recorded error from the last 30 days for one source (HubSpot/Salesforce only). Warnings are skipped; syncs with no result yet are not included (use retry_sync). Limited to one bulk retry per source per 24 hours — the window is spent even if the underlying issue is still broken, and a later failure does not return it. Before calling, retry_sync one recorded error and confirm with get_sync that it succeeds. queued: true means the batch was accepted (even with nothing eligible), not a count. retryAvailableAt / retryAfterSeconds give the next allowed bulk retry; a 409 inside the window returns them too." +
+      "Re-queue recorded errors and held syncs from the last 30 days for one source (HubSpot/Salesforce only). Warnings are skipped; syncs with no result yet are not included (use retry_sync). Limited to one bulk retry per source per 24 hours — the window is spent even if the underlying issue is still broken, and a later failure does not return it. Before calling, retry_sync one recorded error and confirm with get_sync that it succeeds. queued: true means the batch was accepted (even with nothing eligible), not a count. retryAvailableAt / retryAfterSeconds give the next allowed bulk retry; a 409 inside the window returns them too. 409 also when sync is turned off for this source." +
       WRITE +
       CONNECTION_SCOPED_OK,
     method: "POST",
