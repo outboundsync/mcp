@@ -26,6 +26,7 @@ Always call get_me first (auth, key scope, connections). Then:
 - Volume and debugging: get_account_metrics, list_requests, list_syncs, list_deliveries, list_destinations, list_blocklists, list_reply_relays
 - Platform webhooks (account-scoped key + platform webhooks enabled): list_webhooks, list_webhook_deliveries, list_events
 - Writes (retry sync, bulk retry a source's syncs, replay delivery, pause/resync blocklist, webhook CRUD) require the write scope: an API key that has it, or a sign-in that allows changes. Confirm with the user before mutating. retry_source_syncs is allowed once per source per 24 hours — retry_sync one error and confirm it succeeds first.
+- Sync status held means the source had CRM sync turned off when the event arrived. It is not a failure, and status=error leaves it out. HubSpot and Salesforce held syncs can be retried once sync is back on.
 
 Date ranges (from/to) must be full ISO-8601 timestamps such as 2026-08-01T00:00:00Z, max 31 days apart — resolve phrases like "last week" into concrete timestamps yourself. The *_metrics tools return aggregate counts only and take no cursor/limit/status. List tools page with hasMore/nextCursor — keep paging until hasMore is false; a short page does not mean the end.
 

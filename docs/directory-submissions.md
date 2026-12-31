@@ -135,7 +135,7 @@ Snapshot: 49 tools (30 read, 19 write). The rule this repo follows: `openWorldHi
 | `get_sync` | Get a CRM sync | true | — | false | Read-only. Fetches the connected account's OutboundSync data through API v1 and changes nothing. |
 | `get_syncs_metrics` | Get CRM sync metrics | true | — | false | Read-only. Fetches the connected account's OutboundSync data through API v1 and changes nothing. |
 | `list_source_syncs` | List syncs for a source | true | — | false | Read-only. Fetches the connected account's OutboundSync data through API v1 and changes nothing. |
-| `retry_sync` | Retry a failed CRM sync | false | false | false | Re-queues one failed sync so OutboundSync writes that record to the user's own HubSpot or Salesforce again. Not destructive: it repeats a write that already failed and deletes nothing. Closed world: the only system it touches is the user's own connected CRM. |
+| `retry_sync` | Retry a failed CRM sync | false | false | false | Re-queues one failed or held sync so OutboundSync writes that record to the user's own HubSpot or Salesforce again. Not destructive: it repeats a write that failed, or sends one that was held, and deletes nothing. Closed world: the only system it touches is the user's own connected CRM. |
 | `list_destinations` | List destinations | true | — | false | Read-only. Fetches the connected account's OutboundSync data through API v1 and changes nothing. |
 | `get_destination` | Get a destination | true | — | false | Read-only. Fetches the connected account's OutboundSync data through API v1 and changes nothing. |
 | `list_destination_deliveries` | List deliveries for a destination | true | — | false | Read-only. Fetches the connected account's OutboundSync data through API v1 and changes nothing. |
@@ -158,7 +158,7 @@ Snapshot: 49 tools (30 read, 19 write). The rule this repo follows: `openWorldHi
 | `list_events` | List platform events | true | — | false | Read-only. Fetches the connected account's OutboundSync data through API v1 and changes nothing. |
 | `get_event` | Get a platform event | true | — | false | Read-only. Fetches the connected account's OutboundSync data through API v1 and changes nothing. |
 | `get_setup_status` | Get setup wizard progress | true | — | false | Read-only. Fetches the connected account's OutboundSync data through API v1 and changes nothing. |
-| `retry_source_syncs` | Bulk-retry failed CRM syncs for a source | false | false | false | Re-queues the user's failed syncs for one source, at most once per source per 24 hours. Same reasoning as retry_sync, applied in bulk. |
+| `retry_source_syncs` | Bulk-retry failed CRM syncs for a source | false | false | false | Re-queues the user's failed and held syncs for one source, at most once per source per 24 hours. Same reasoning as retry_sync, applied in bulk. |
 | `get_workspace` | Get workspace | true | — | false | Read-only. Fetches the connected account's OutboundSync data through API v1 and changes nothing. |
 | `update_workspace` | Rename the workspace | false | false | false | Renames the workspace. This is reversible and nothing is lost. |
 | `list_workspace_domains` | List workspace email domains | true | — | false | Read-only. Fetches the connected account's OutboundSync data through API v1 and changes nothing. |
