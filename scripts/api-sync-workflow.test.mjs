@@ -42,9 +42,28 @@ describe("API sync workflow", () => {
     assert.ok(guard < indexOf("Run the repo checks"));
     for (const { name, code } of steps.slice(agent, guard)) assert.doesNotMatch(code, /\b(?:npm|npx|tsx|tsc|node)\b/, name);
     assert.doesNotMatch(steps[guard].code, /continue-on-error/);
-    // Nothing the agent hid in an ignored path (node_modules included) survives.
-    assert.match(steps[indexOf("Keep only the agent's")].code, /git clean -ffdXq/);
+    // Every ignored file left for the leak check is the agent's, and none outlives it.
+    assert.match(steps[agent - 1].code, /rm -rf node_modules dist/);
+    for (const { name, code } of steps.slice(agent, guard + 1)) assert.doesNotMatch(code, /git clean/, name);
     assert.equal(indexOf("Reinstall dependencies"), guard + 1);
+    assert.match(steps[guard + 1].code, /git clean -ffdXq\n\s+npm ci/);
+  });
+
+  it("keeps the agent from changing git config that later runs with the key", () => {
+    const agent = indexOf("Update the ");
+    assert.match(steps[agent - 1].code, /chmod -R a-w \.git\n/);
+    for (const name of ["Keep only the agent's", "Stop if the Cursor key leaked"]) {
+      assert.match(steps[indexOf(name)].code, /GIT_CONFIG_GLOBAL: \/dev\/null/, name);
+    }
+  });
+
+  it("refuses to commit a symlink, also one that replaces a file", () => {
+    const pattern = /git diff --cached --raw --no-renames \| grep -E '([^']+)'/.exec(workflow)?.[1];
+    assert.ok(pattern, "the open-pr job no longer checks the patch for symlinks");
+    for (const line of [":000000 120000 0000000 1234567 A\tnew.ts", ":100644 120000 1234567 1234567 T\ta.ts", ":000000 160000 0000000 1234567 A\tsub"]) {
+      assert.match(line, new RegExp(pattern));
+    }
+    assert.doesNotMatch(":100644 100755 1234567 1234567 M\ta.ts", new RegExp(pattern));
   });
 
   it("gives the agent no shell, web or MCP access", () => {

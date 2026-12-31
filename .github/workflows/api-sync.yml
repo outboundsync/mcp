@@ -239,6 +239,12 @@ jobs:
             }
           }
           JSON
+          # With these gone, any ignored file left afterwards was written by the
+          # agent, and the leak check reads it. They are reinstalled after that.
+          rm -rf node_modules dist
+          # Git config can name programs to run, and git runs while a later step
+          # holds the key. So .git is read-only while the agent works.
+          chmod -R a-w .git
 
       # The agent runs with CURSOR_API_KEY in its env. This step also extracts
       # the agent's "Summary:" for the PR.
@@ -283,13 +289,12 @@ jobs:
 
       - name: Keep only the agent's tool edits
         if: steps.ai.outputs.enabled == 'true'
+        env:
+          GIT_CONFIG_GLOBAL: /dev/null
         run: |
+          chmod -R u+w .git
           rm -f .cursor/cli.json "$LIVE_COPY" "$SPEC_DIFF" "$COVERAGE"
           rmdir .cursor 2>/dev/null || true
-          # Files .gitignore hides don't show up below, but agent-written code could
-          # still read them later. This removes node_modules too; it is reinstalled
-          # after the leak check.
-          git clean -ffdXq
           # Anything the agent touched outside the tool paths is put back.
           while IFS= read -r -d '' entry; do
             f="${entry:3}"
@@ -308,6 +313,7 @@ jobs:
         if: steps.ai.outputs.enabled == 'true'
         env:
           CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+          GIT_CONFIG_GLOBAL: /dev/null
         run: |
           set -euo pipefail
           git show HEAD:scripts/check-agent-output.mjs > "$RUNNER_TEMP/check-agent-output.mjs"
@@ -318,7 +324,10 @@ jobs:
         env:
           SKIP_INSTALL_SIMPLE_GIT_HOOKS: '1'
           HUSKY: '0'
-        run: npm ci
+        run: |
+          # Ignored files never reach the patch, but the checks could read them.
+          git clean -ffdXq
+          npm ci
 
       # After the agent, so it could compare the previous snapshot with the live spec.
       - name: Write the new snapshot
@@ -471,7 +480,7 @@ jobs:
             echo "::error title=Patch outside allowed paths::$(echo $bad)"
             exit 1
           fi
-          if git diff --cached --summary | grep -qE 'mode 120000|mode 160000'; then
+          if git diff --cached --raw --no-renames | grep -E '^:[0-7]+ (120000|160000) '; then
             echo "::error title=Patch adds a symlink or submodule::Refusing to open the PR."
             exit 1
           fi
