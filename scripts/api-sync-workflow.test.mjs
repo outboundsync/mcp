@@ -42,6 +42,9 @@ describe("API sync workflow", () => {
     assert.ok(guard < indexOf("Run the repo checks"));
     for (const { name, code } of steps.slice(agent, guard)) assert.doesNotMatch(code, /\b(?:npm|npx|tsx|tsc|node)\b/, name);
     assert.doesNotMatch(steps[guard].code, /continue-on-error/);
+    // Nothing the agent hid in an ignored path (node_modules included) survives.
+    assert.match(steps[indexOf("Keep only the agent's")].code, /git clean -ffdXq/);
+    assert.equal(indexOf("Reinstall dependencies"), guard + 1);
   });
 
   it("gives the agent no shell, web or MCP access", () => {
@@ -111,6 +114,15 @@ describe("check-agent-output", () => {
       assert.equal(result.status, 1, result.stdout + result.stderr);
       assert.match(result.stdout, /contains the key/);
     }
+  });
+
+  it("fails on the key in a file that .gitignore hides", () => {
+    const result = run((repo) => {
+      writeFileSync(join(repo, ".gitignore"), "*.log\n");
+      writeFileSync(join(repo, "hidden.log"), KEY);
+    });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /hidden\.log/);
   });
 
   it("fails on a symlink", () => {

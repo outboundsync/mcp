@@ -49,11 +49,14 @@ export function hasKey(text, pieces) {
 
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).split("\0").filter(Boolean);
 
-/** Problems found in the files changed since HEAD under `cwd` and in `textFiles`. */
+/**
+ * Problems found in the files changed since HEAD under `cwd` (new files that
+ * .gitignore hides included) and in `textFiles`.
+ */
 export function checkAgentOutput({ key, cwd, textFiles = [] }) {
   const pieces = keyPieces(key);
   const problems = [];
-  const changed = [...git(cwd, "diff", "--name-only", "-z", "HEAD"), ...git(cwd, "ls-files", "--others", "--exclude-standard", "-z")];
+  const changed = [...git(cwd, "diff", "--name-only", "-z", "HEAD"), ...git(cwd, "ls-files", "--others", "-z")];
   for (const name of changed) {
     if (hasKey(name, pieces)) {
       problems.push("The name of a changed file contains the key.");

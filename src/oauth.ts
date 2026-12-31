@@ -42,6 +42,8 @@ const MAX_REFUSALS_PER_CALLER = 20;
 export const REFUSAL_WINDOW_SECONDS = 60;
 /** Distinct exchanges waiting on the AS at once, across all callers. The AS exempts this client from its per-IP limit. */
 const MAX_IN_FLIGHT_EXCHANGES = 50;
+/** How many of those one caller IP may have, so a single address can't take them all. */
+const MAX_IN_FLIGHT_PER_CALLER = 40;
 
 export const OAUTH_SCOPES = ["read", "write"] as const;
 
@@ -159,7 +161,7 @@ const cache = new Map<string, CachedToken>();
 const refused = new Map<string, number>();
 /** Caller IP → refused exchanges in the current window. */
 const callerRefusals = new Map<string, { count: number; windowEndsAt: number }>();
-/** Caller IP → exchanges it started that are still waiting on the AS. Each may become a refusal. */
+/** Caller IP → exchanges it started that are still waiting on the AS. */
 const callerPending = new Map<string, number>();
 const inFlight = new Map<string, Promise<string>>();
 
@@ -180,8 +182,16 @@ function setBounded<V>(map: Map<string, V>, key: string, value: V): void {
 function callerLimited(caller: string | undefined, now: number): boolean {
   if (!caller) return false;
   const entry = callerRefusals.get(caller);
-  const refusals = entry !== undefined && entry.windowEndsAt > now ? entry.count : 0;
-  return refusals + (callerPending.get(caller) ?? 0) >= MAX_REFUSALS_PER_CALLER;
+  return entry !== undefined && entry.windowEndsAt > now && entry.count >= MAX_REFUSALS_PER_CALLER;
+}
+
+/**
+ * Not the refusal limit: claude.ai and other directory clients connect from a few shared addresses,
+ * so many waiting exchanges from one of them can all be valid sign-ins. This only keeps one address
+ * from taking every slot.
+ */
+function callerBusy(caller: string | undefined): boolean {
+  return caller !== undefined && (callerPending.get(caller) ?? 0) >= MAX_IN_FLIGHT_PER_CALLER;
 }
 
 function trackPending(caller: string | undefined, delta: 1 | -1): void {
@@ -230,9 +240,9 @@ export function forgetExchangedToken(exchangedToken: string): void {
  *
  * Anyone can send a made-up `osoat_` token, and each exchange holds an AS call for up to 10 s.
  * So a malformed token never reaches the AS, a refused one is refused from memory for a minute,
- * concurrent exchanges of one token share a call, a `caller` IP with too many refusals (recorded
- * or still waiting) is rate-limited, and at most MAX_IN_FLIGHT_EXCHANGES calls wait on the AS at
- * once. A token that is already cached is answered before any of those limits, and one that is due
+ * concurrent exchanges of one token share a call, a `caller` IP with too many refusals is
+ * rate-limited, and at most MAX_IN_FLIGHT_EXCHANGES calls wait on the AS at once, of which one
+ * `caller` IP gets at most MAX_IN_FLIGHT_PER_CALLER. A token that is already cached is answered before any of those limits, and one that is due
  * for refresh but not yet expired is answered from the cache when a limit stops the refresh.
  */
 export async function exchangeAccessToken(
@@ -267,7 +277,7 @@ export async function exchangeAccessToken(
     if (stillValid) return stillValid;
     throw new TokenExchangeError("rate_limited", "Too many invalid OutboundSync sign-ins from this address.");
   }
-  if (inFlight.size >= MAX_IN_FLIGHT_EXCHANGES) {
+  if (inFlight.size >= MAX_IN_FLIGHT_EXCHANGES || callerBusy(caller)) {
     if (stillValid) return stillValid;
     throw new TokenExchangeError("unavailable", "Too many OutboundSync sign-ins are being checked right now.");
   }

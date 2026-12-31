@@ -286,6 +286,10 @@ jobs:
         run: |
           rm -f .cursor/cli.json "$LIVE_COPY" "$SPEC_DIFF" "$COVERAGE"
           rmdir .cursor 2>/dev/null || true
+          # Files .gitignore hides don't show up below, but agent-written code could
+          # still read them later. This removes node_modules too; it is reinstalled
+          # after the leak check.
+          git clean -ffdXq
           # Anything the agent touched outside the tool paths is put back.
           while IFS= read -r -d '' entry; do
             f="${entry:3}"
@@ -308,6 +312,13 @@ jobs:
           set -euo pipefail
           git show HEAD:scripts/check-agent-output.mjs > "$RUNNER_TEMP/check-agent-output.mjs"
           node "$RUNNER_TEMP/check-agent-output.mjs" "$RUNNER_TEMP/agent-notes.md"
+
+      - name: Reinstall dependencies
+        if: steps.ai.outputs.enabled == 'true'
+        env:
+          SKIP_INSTALL_SIMPLE_GIT_HOOKS: '1'
+          HUSKY: '0'
+        run: npm ci
 
       # After the agent, so it could compare the previous snapshot with the live spec.
       - name: Write the new snapshot

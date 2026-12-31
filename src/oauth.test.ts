@@ -215,29 +215,37 @@ describe("exchangeAccessToken under a flood of made-up tokens (OS-2549)", () => 
     assert.equal(await exchangeAccessToken(settings, tok("w50"), fetchImpl, 0, "10.0.1.1"), "osxat_ok", "room again once they finish");
   });
 
-  it("counts a caller's waiting exchanges against its refusal budget", { timeout: 5_000 }, async () => {
+  it("lets many valid sign-ins from one shared address wait at once, but not take every slot", { timeout: 5_000 }, async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const { calls, fetchImpl } = counting(refuseAll);
+    const { calls, fetchImpl } = counting(() => jsonResponse(200, { access_token: "osxat_ok", expires_in: 600 }));
     const slow = (async (url: string, init: RequestInit) => {
       await gate;
       return fetchImpl(url, init);
     }) as unknown as typeof fetch;
-    const attacker = "198.51.100.9";
+    const shared = "198.51.100.9";
 
-    const waiting = Array.from({ length: 20 }, (_, i) =>
-      assert.rejects(exchangeAccessToken(settings, tok(`c${i}`), slow, 0, attacker), isKind("invalid")),
-    );
-    await assert.rejects(exchangeAccessToken(settings, tok("c20"), slow, 0, attacker), isKind("rate_limited"));
+    const waiting = Array.from({ length: 40 }, (_, i) => exchangeAccessToken(settings, tok(`c${i}`), slow, 0, shared));
+    await assert.rejects(exchangeAccessToken(settings, tok("c40"), slow, 0, shared), isKind("unavailable"));
     const other = exchangeAccessToken(settings, tok("o"), slow, 0, "203.0.113.5");
 
     release();
-    await Promise.all(waiting);
-    await assert.rejects(other, isKind("invalid"));
-    assert.equal(calls.length, 21, "one address never has more than 20 exchanges refused or waiting");
-    await assert.rejects(exchangeAccessToken(settings, tok("c21"), fetchImpl, 0, attacker), isKind("rate_limited"));
+    assert.deepEqual(await Promise.all(waiting), Array(40).fill("osxat_ok"));
+    assert.equal(await other, "osxat_ok", "another address still gets a slot");
+    assert.equal(await exchangeAccessToken(settings, tok("c40"), fetchImpl, 0, shared), "osxat_ok", "room again once they finish");
+    assert.equal(calls.length, 42);
+  });
+
+  it("rate-limits an address once a burst of waiting exchanges is refused", { timeout: 5_000 }, async () => {
+    const { calls, fetchImpl } = counting(refuseAll);
+    const attacker = "198.51.100.9";
+    await Promise.all(
+      Array.from({ length: 40 }, (_, i) => assert.rejects(exchangeAccessToken(settings, tok(`c${i}`), fetchImpl, 0, attacker), isKind("invalid"))),
+    );
+    await assert.rejects(exchangeAccessToken(settings, tok("c41"), fetchImpl, 0, attacker), isKind("rate_limited"));
+    assert.equal(calls.length, 40);
   });
 
   it("answers a cached token that is due for refresh from the cache when a limit stops the refresh", { timeout: 5_000 }, async () => {
