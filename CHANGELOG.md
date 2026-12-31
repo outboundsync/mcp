@@ -2,6 +2,13 @@
 
 <!-- calver-releases -->
 
+## 2026.12.31.2 — 2026-12-31
+
+### Fixes
+
+- pin actions, limit fake OAuth tokens, protect the Cursor key (P-OS-24) (#28)
+
+
 ## 2026.12.31.1 — 2026-12-31
 
 ### Other
