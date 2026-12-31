@@ -223,8 +223,9 @@ export const sourcesResponse = z
         platform: z.string(),
         connectionId: z.number(),
         crm: z.string(),
-        // Per-source CRM sync switch. false: inbound events are held, not
-        // synced, and retry returns 409.
+        // Per-source CRM sync switch. false: inbound events are logged but
+        // not synced; they are `held`, or `error` if the connection is unpaid
+        // or paused. Retry returns 409 while sync is off.
         syncEnabled: z.boolean(),
         config: z.object({
           createOrUpdateCompany: z.boolean(),
@@ -240,6 +241,16 @@ export const sourcesResponse = z
             description: z.string(),
             eventTypes: z.array(z.string()),
             isDelayed: z.boolean(),
+            forwarding: z
+              .enum(["immediate", "delayed"])
+              .describe(
+                "Immediate or delayed forwarding — same value as outboundsync.forwarding on POSTs to this binding.",
+              ),
+            includeSyncContext: z
+              .boolean()
+              .describe(
+                "Per-binding. When true, destination POSTs include an additive outboundsync sibling.",
+              ),
           }),
         ),
         replyRelay: z
@@ -312,6 +323,7 @@ export const accountMetricsResponse = z
       success: z.number(),
       warning: z.number(),
       error: z.number(),
+      held: z.number().describe("Events received while their source had CRM sync turned off. Not failures."),
     }),
     destinationDeliveries: z.object({
       success: z.number(),
@@ -398,16 +410,27 @@ export const requestResource = z.object({
 export const requestsResponse = cursorPage(requestResource);
 export const requestMetricsResponse = z.object({ count: z.number() }).loose();
 
+export const syncStatus = z
+  .enum(["success", "warning", "error", "held"])
+  .describe(
+    "`held` means the source had CRM sync turned off when the event arrived, so nothing was sent to the CRM. It is not a failure. Turning sync back on does not send held events; HubSpot and Salesforce syncs can be retried. Events blocked by billing or a paused connection are `error`, as are events held before this status existed.",
+  );
+
 export const syncResource = z.object({
   id: z.number(),
-  status: z.string(),
+  status: syncStatus,
   connectionId: z.number().nullable(),
   sourceId: z.number().nullable(),
   eventType: z.string().nullable(),
   toEmail: z.string().nullable(),
   platform: z.string().nullable(),
   payloadId: z.number(),
-  error: z.unknown().nullable(),
+  error: z
+    .unknown()
+    .nullable()
+    .describe(
+      'CRM result payload when present; otherwise null. For a `held` sync it is the reason, `{ "code": "SOURCE_SYNC_OFF", "message": "Sync is turned off for this source" }`.',
+    ),
   // Informational decisions made during the sync (status unaffected), e.g.
   // FREE_EMAIL_DOMAIN_COMPANY_SKIPPED. Empty when none.
   notes: z.array(z.object({ code: z.string(), message: z.string() })),
@@ -420,6 +443,7 @@ export const syncMetricsResponse = z
     success: z.number(),
     warning: z.number(),
     error: z.number(),
+    held: z.number().describe("Events received while their source had CRM sync turned off. Not failures."),
   })
   .loose();
 export const syncRetryResponse = z.object({ queued: z.boolean(), syncId: z.number() }).loose();
@@ -432,14 +456,34 @@ export const syncBulkRetryResponse = z
   })
   .loose();
 
+const forwardingTimingKind = z
+  .enum(["immediate", "delayed"])
+  .describe("Immediate or delayed forwarding. Same value as outboundsync.forwarding on a destination POST.");
+
+const destinationSourceBinding = z.object({
+  sourceId: z.number(),
+  eventTypes: z.array(z.string()),
+  isDelayed: z.boolean(),
+  includeSyncContext: z.boolean(),
+  forwarding: forwardingTimingKind,
+});
+
 export const destinationResource = z.object({
   id: z.number(),
   url: z.string(),
   description: z.string(),
   connectionId: z.number(),
-  eventTypes: z.array(z.string()),
-  isDelayed: z.boolean(),
+  eventTypes: z.array(z.string()).describe("Union of event types across source bindings."),
+  isDelayed: z.boolean().describe("True if any binding is delayed."),
+  includeSyncContext: z
+    .boolean()
+    .describe("True if any binding has includeSyncContext (same any-binding aggregation as isDelayed)."),
   sourceIds: z.array(z.number()),
+  bindings: z
+    .array(destinationSourceBinding)
+    .describe(
+      "Per-source bindings for this URL. Use this for includeSyncContext and forwarding; the top-level flags are any-binding aggregates.",
+    ),
   createdAt: z.string(),
 });
 
@@ -578,7 +622,11 @@ export const webhookDeliveriesResponse = cursorPage(platformEventDeliveryResourc
 // Unrefined bases, so per-source variants can extend them.
 const requestsQuery = dateRangeInput.extend({ sourceId: sourceIdFilter });
 const syncsQuery = dateRangeInput.extend({
-  status: z.enum(["success", "warning", "error"]).optional(),
+  status: syncStatus
+    .optional()
+    .describe(
+      "Filter by sync outcome. `error` does not include events held while a source had CRM sync turned off; use `held` for those.",
+    ),
   sourceId: sourceIdFilter,
   connectionId: connectionIdFilter,
 });

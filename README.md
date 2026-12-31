@@ -25,9 +25,9 @@ Writes (`retry_sync`, `retry_source_syncs`, destination/webhook replay, blocklis
 | `list_sources` | `GET /sources` | Sequencer paste URLs, config, destinations, reply relay |
 | `get_contact_outreach` | `GET /contacts/outreach` | Prior outreach by email and/or LinkedIn/X URL |
 | `list_requests` / `get_requests_metrics` / `list_source_requests` | `GET /requests*` | Inbound receipts |
-| `list_syncs` / `get_sync` / `get_syncs_metrics` / `list_source_syncs` | `GET /syncs*` | CRM sync attempts |
-| `retry_sync` | `POST /syncs/:id/retry` | Re-queue one failed CRM sync; no daily limit (`write`) |
-| `list_destinations` / `get_destination` | `GET /destinations*` | Forwarding URLs |
+| `list_syncs` / `get_sync` / `get_syncs_metrics` / `list_source_syncs` | `GET /syncs*` | CRM sync attempts, including `held` (source sync off; not a failure) |
+| `retry_sync` | `POST /syncs/:id/retry` | Re-queue one failed or held CRM sync; no daily limit (`write`) |
+| `list_destinations` / `get_destination` | `GET /destinations*` | Forwarding URLs and per-source bindings |
 | `list_destination_deliveries` / `get_destination_delivery_metrics` / `list_deliveries` | `GET .../deliveries*` | Forwarding delivery log |
 | `replay_destination_delivery` | `POST .../deliveries/:id/replay` | Re-send a forwarding delivery (`write`). 409 when destinations are off the connection's plan |
 | `list_reply_relays` | `GET /destinations/reply-relays` | Reply-CC catalog |
@@ -37,7 +37,7 @@ Writes (`retry_sync`, `retry_source_syncs`, destination/webhook replay, blocklis
 | `rotate_webhook_secret` / `test_webhook` / `list_webhook_deliveries` / `replay_webhook_delivery` | `/webhooks/:id/*` | Secrets, ping, deliveries (`write` where noted) |
 | `list_events` / `get_event` | `GET /events*` | Platform event log |
 | `get_setup_status` | `GET /setup` | Setup wizard progress: test sent, live sequencer traffic received |
-| `retry_source_syncs` | `POST /sources/:sourceId/syncs/retry` | Bulk re-queue a source's errors from the last 30 days; once per 24h (`write`) |
+| `retry_source_syncs` | `POST /sources/:sourceId/syncs/retry` | Bulk re-queue a source's errors and held syncs from the last 30 days; once per 24h (`write`) |
 | `get_workspace` / `update_workspace` | `GET` / `PATCH /workspace` | Workspace id, role, and permissions; rename (`write`, `workspace.update`) |
 | `list_workspace_domains` / `create_workspace_domain` / `update_workspace_domain` / `remove_workspace_domain` | `/workspace/domains` | Allowed email domains (`write` + `domains.manage` to change) |
 | `list_workspace_invitations` / `create_workspace_invitation` / `revoke_workspace_invitation` | `/workspace/invitations` | Invite or cancel (`write` + `members.invite` to change) |

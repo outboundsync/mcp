@@ -37,6 +37,15 @@ describe("documented shapes (strict)", () => {
     assert.equal(syncsResponse.safeParse(page(SYNC)).success, true);
   });
 
+  it("held sync with SOURCE_SYNC_OFF reason", () => {
+    const held = {
+      ...SYNC,
+      status: "held",
+      error: { code: "SOURCE_SYNC_OFF", message: "Sync is turned off for this source" },
+    };
+    assert.equal(syncsResponse.safeParse(page(held)).success, true);
+  });
+
   it("source with syncEnabled and free-domain config", () => {
     const source = {
       id: 1,
@@ -53,7 +62,16 @@ describe("documented shapes (strict)", () => {
         excludeFreeEmailDomains: true,
         salesforceNoCompanyAccount: "SHARED",
       },
-      destinations: [],
+      destinations: [
+        {
+          url: "https://hooks.example/x",
+          description: "Clay",
+          eventTypes: ["EMAIL_SENT"],
+          isDelayed: false,
+          forwarding: "immediate",
+          includeSyncContext: true,
+        },
+      ],
       replyRelay: null,
       createdAt: "2026-08-01T00:00:00Z",
     };
