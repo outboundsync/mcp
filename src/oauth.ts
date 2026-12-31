@@ -33,6 +33,17 @@ const EXCHANGE_TIMEOUT_MS = 10_000;
 /** Refresh an exchanged token this long before it expires. */
 const EXPIRY_SKEW_MS = 30_000;
 const MAX_CACHE_ENTRIES = 5_000;
+/** The only shape the authorization server issues: the prefix + 43 base62 characters. */
+const ACCESS_TOKEN_SHAPE = /^osoat_[A-Za-z0-9]{43}$/;
+/** A refused token is refused from memory for this long, so repeating it never reaches the AS. */
+const REFUSED_TTL_MS = 60_000;
+/** Refused exchanges one caller IP may cause per window before /mcp answers 429. */
+const MAX_REFUSALS_PER_CALLER = 20;
+export const REFUSAL_WINDOW_SECONDS = 60;
+/** Distinct exchanges waiting on the AS at once, across all callers. The AS exempts this client from its per-IP limit. */
+const MAX_IN_FLIGHT_EXCHANGES = 50;
+/** How many of those one caller IP may have, so a single address can't take them all. */
+const MAX_IN_FLIGHT_PER_CALLER = 40;
 
 export const OAUTH_SCOPES = ["read", "write"] as const;
 
@@ -132,8 +143,12 @@ export function toolAuthChallengeMeta(
 
 export class TokenExchangeError extends Error {
   constructor(
-    /** `invalid`: the token is bad, expired or revoked (401). `unavailable`: the AS could not answer (503). */
-    readonly kind: "invalid" | "unavailable",
+    /**
+     * `invalid`: the token is bad, expired or revoked (401). `unavailable`: the AS could not answer,
+     * or too many exchanges are already waiting on it (503). `rate_limited`: this caller had too many
+     * tokens refused recently (429).
+     */
+    readonly kind: "invalid" | "unavailable" | "rate_limited",
     message: string,
   ) {
     super(message);
@@ -142,13 +157,67 @@ export class TokenExchangeError extends Error {
 
 type CachedToken = { token: string; expiresAt: number };
 const cache = new Map<string, CachedToken>();
+/** Subject-token hash → when the refusal stops being answered from memory. */
+const refused = new Map<string, number>();
+/** Caller IP → refused exchanges in the current window. */
+const callerRefusals = new Map<string, { count: number; windowEndsAt: number }>();
+/** Caller IP → exchanges it started that are still waiting on the AS. */
+const callerPending = new Map<string, number>();
+const inFlight = new Map<string, Promise<string>>();
 
 function cacheKey(subjectToken: string): string {
   return createHash("sha256").update(subjectToken).digest("hex");
 }
 
+/** Map keeps insertion order, so the first key is the oldest. */
+function setBounded<V>(map: Map<string, V>, key: string, value: V): void {
+  map.delete(key);
+  if (map.size >= MAX_CACHE_ENTRIES) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, value);
+}
+
+function callerLimited(caller: string | undefined, now: number): boolean {
+  if (!caller) return false;
+  const entry = callerRefusals.get(caller);
+  return entry !== undefined && entry.windowEndsAt > now && entry.count >= MAX_REFUSALS_PER_CALLER;
+}
+
+/**
+ * Not the refusal limit: claude.ai and other directory clients connect from a few shared addresses,
+ * so many waiting exchanges from one of them can all be valid sign-ins. This only keeps one address
+ * from taking every slot.
+ */
+function callerBusy(caller: string | undefined): boolean {
+  return caller !== undefined && (callerPending.get(caller) ?? 0) >= MAX_IN_FLIGHT_PER_CALLER;
+}
+
+function trackPending(caller: string | undefined, delta: 1 | -1): void {
+  if (!caller) return;
+  const count = (callerPending.get(caller) ?? 0) + delta;
+  if (count > 0) callerPending.set(caller, count);
+  else callerPending.delete(caller);
+}
+
+function recordRefusal(key: string, caller: string | undefined, now: number): void {
+  setBounded(refused, key, now + REFUSED_TTL_MS);
+  if (!caller) return;
+  const entry = callerRefusals.get(caller);
+  if (entry && entry.windowEndsAt > now) {
+    entry.count += 1;
+  } else {
+    setBounded(callerRefusals, caller, { count: 1, windowEndsAt: now + REFUSAL_WINDOW_SECONDS * 1000 });
+  }
+}
+
 export function resetTokenExchangeCache(): void {
   cache.clear();
+  refused.clear();
+  callerRefusals.clear();
+  callerPending.clear();
+  inFlight.clear();
 }
 
 /**
@@ -168,20 +237,75 @@ export function forgetExchangedToken(exchangedToken: string): void {
 /**
  * RFC 8693 exchange of an MCP-audience `osoat_` for an API-audience `osxat_`, cached per
  * subject token until shortly before it expires. Never logs either token.
+ *
+ * Anyone can send a made-up `osoat_` token, and each exchange holds an AS call for up to 10 s.
+ * So a malformed token never reaches the AS, a refused one is refused from memory for a minute,
+ * concurrent exchanges of one token share a call, a `caller` IP with too many refusals is
+ * rate-limited, and at most MAX_IN_FLIGHT_EXCHANGES calls wait on the AS at once, of which one
+ * `caller` IP gets at most MAX_IN_FLIGHT_PER_CALLER. A token that is already cached is answered before any of those limits, and one that is due
+ * for refresh but not yet expired is answered from the cache when a limit stops the refresh.
  */
 export async function exchangeAccessToken(
   settings: OAuthSettings,
   subjectToken: string,
   fetchImpl: typeof fetch = fetch,
   now: number = Date.now(),
+  caller?: string,
 ): Promise<string> {
+  if (!ACCESS_TOKEN_SHAPE.test(subjectToken)) {
+    throw new TokenExchangeError("invalid", "The OutboundSync sign-in is invalid, expired or revoked.");
+  }
   const key = cacheKey(subjectToken);
   const cached = cache.get(key);
   if (cached && cached.expiresAt - EXPIRY_SKEW_MS > now) {
     return cached.token;
   }
-  cache.delete(key);
+  const stillValid = cached && cached.expiresAt > now ? cached.token : undefined;
+  if (!stillValid) cache.delete(key);
 
+  const refusedUntil = refused.get(key);
+  if (refusedUntil !== undefined && refusedUntil > now) {
+    throw new TokenExchangeError("invalid", "The OutboundSync sign-in is invalid, expired or revoked.");
+  }
+  refused.delete(key);
+
+  const pending = inFlight.get(key);
+  if (pending) {
+    return pending;
+  }
+  if (callerLimited(caller, now)) {
+    if (stillValid) return stillValid;
+    throw new TokenExchangeError("rate_limited", "Too many invalid OutboundSync sign-ins from this address.");
+  }
+  if (inFlight.size >= MAX_IN_FLIGHT_EXCHANGES || callerBusy(caller)) {
+    if (stillValid) return stillValid;
+    throw new TokenExchangeError("unavailable", "Too many OutboundSync sign-ins are being checked right now.");
+  }
+
+  cache.delete(key);
+  const exchange = requestExchange(settings, subjectToken, key, fetchImpl, now).catch((err: unknown) => {
+    if (err instanceof TokenExchangeError && err.kind === "invalid") {
+      recordRefusal(key, caller, now);
+    }
+    throw err;
+  });
+  inFlight.set(key, exchange);
+  trackPending(caller, 1);
+  try {
+    return await exchange;
+  } finally {
+    trackPending(caller, -1);
+    if (inFlight.get(key) === exchange) inFlight.delete(key);
+  }
+}
+
+async function requestExchange(
+  settings: OAuthSettings,
+  subjectToken: string,
+  key: string,
+  fetchImpl: typeof fetch,
+  now: number,
+): Promise<string> {
   const body = new URLSearchParams({
     grant_type: TOKEN_EXCHANGE_GRANT,
     subject_token: subjectToken,
@@ -214,12 +338,7 @@ export async function exchangeAccessToken(
     | null;
   if (res.ok && typeof payload?.access_token === "string" && payload.access_token.startsWith(OAUTH_EXCHANGED_TOKEN_PREFIX)) {
     const ttlSeconds = typeof payload.expires_in === "number" && payload.expires_in > 0 ? payload.expires_in : 60;
-    if (cache.size >= MAX_CACHE_ENTRIES) {
-      // Drop the oldest entry (Map keeps insertion order).
-      const oldest = cache.keys().next().value;
-      if (oldest !== undefined) cache.delete(oldest);
-    }
-    cache.set(key, { token: payload.access_token, expiresAt: now + ttlSeconds * 1000 });
+    setBounded(cache, key, { token: payload.access_token, expiresAt: now + ttlSeconds * 1000 });
     return payload.access_token;
   }
   // A refused subject token is the user's to fix (sign in again). Our own client being
