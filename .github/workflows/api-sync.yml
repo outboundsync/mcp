@@ -13,18 +13,21 @@ name: API sync
 #             this exact spec (override with the `force` input), a Cursor CLI
 #             agent (Grok) updates the tool table, schemas, their tests and the
 #             README tool table (.github/prompts/api-sync.md; skipped with a
-#             notice when the CURSOR_API_KEY secret is unset). Then it writes
-#             the new snapshot, runs the repo checks, and uploads a patch of
-#             the allowed paths plus the PR body as an artifact.
+#             notice when the CURSOR_API_KEY secret is unset). Uploads the
+#             agent's edits as a patch, with the spec and the agent's summary.
+#   check   — read-only token, no secrets, a fresh machine. Applies those edits,
+#             writes the new snapshot, runs the repo checks, and uploads a patch
+#             of the allowed paths plus the PR body as an artifact.
 #   open-pr — write token. Never installs dependencies or runs repo code:
 #             applies the patch to a fresh checkout of main, checks it only
 #             touches the allowed paths, and opens or updates the PR on branch
 #             chore/api-sync.
 #
-# The agent holds the Cursor key, so it gets no shell and nothing it writes runs
-# until the key is gone: it reads prepared files and edits the tool files, the
-# next steps revert anything else and stop the run if the key shows up in its
-# output, and only then do the repo checks run, without the key (OS-2550).
+# The propose job holds the Cursor key, so the agent gets no shell and nothing it
+# writes ever runs there: it reads prepared files and edits the tool files, and
+# the next steps revert anything else and stop the run if the key shows up in its
+# output. The Cursor CLI can leave the key on disk or in a background process, so
+# the repo checks run its code on another machine, in the check job (OS-2550).
 #
 # A human merges the PR; the bot never merges or pushes to main. After merge,
 # CI -> Release (CalVer) -> Deploy ship it. Hand edits that drift from the
@@ -75,6 +78,9 @@ jobs:
     outputs:
       changed: ${{ steps.spec.outputs.changed }}
       hash: ${{ steps.spec.outputs.hash }}
+      mode: ${{ steps.spec.outputs.mode }}
+      base: ${{ steps.spec.outputs.base }}
+      ai_enabled: ${{ steps.ai.outputs.enabled }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -109,6 +115,7 @@ jobs:
           fi
           hash="$(sha256sum "$live" | cut -c1-7)"
           echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
           if [ ! -f "$SNAPSHOT" ]; then
             mode=bootstrap
@@ -219,6 +226,8 @@ jobs:
                 "WebFetch(*)",
                 "Mcp(*:*)",
                 "Read(/proc/**)",
+                "Read(/home/runner/.config/**)",
+                "Read(/home/runner/.cursor/**)",
                 "Read(.env*)",
                 "Write(/home/runner/work/_temp/**)",
                 "Write(.git/**)",
@@ -240,7 +249,7 @@ jobs:
           }
           JSON
           # With these gone, any ignored file left afterwards was written by the
-          # agent, and the leak check reads it. They are reinstalled after that.
+          # agent, and the leak check reads it. This job doesn't need them again.
           rm -rf node_modules dist
           # Git config can name programs to run, and git runs while a later step
           # holds the key. So .git is read-only while the agent works.
@@ -256,6 +265,8 @@ jobs:
         env:
           CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
           CURSOR_MODEL: ${{ vars.CURSOR_MODEL || 'grok-4.7-high' }}
+          # By default the CLI writes the key to ~/.config/cursor/auth.json.
+          AGENT_CLI_CREDENTIAL_STORE: memory
           MODE: ${{ steps.spec.outputs.mode }}
         run: |
           agent --disable-auto-update --version
@@ -306,9 +317,8 @@ jobs:
 
       # Fails the run, so nothing is uploaded, if the key (plain, reversed, hex or
       # base64, or a piece of it) is in the agent's files, their names or its
-      # text. It has to run before the repo checks: they run agent-written code,
-      # and no step after that may hold the key. The script is read from the
-      # commit, not from the working tree the agent could write to.
+      # text. The script is read from the commit, not from the working tree the
+      # agent could write to.
       - name: Stop if the Cursor key leaked
         if: steps.ai.outputs.enabled == 'true'
         env:
@@ -319,30 +329,92 @@ jobs:
           git show HEAD:scripts/check-agent-output.mjs > "$RUNNER_TEMP/check-agent-output.mjs"
           node "$RUNNER_TEMP/check-agent-output.mjs" "$RUNNER_TEMP/agent-notes.md"
 
-      - name: Reinstall dependencies
-        if: steps.ai.outputs.enabled == 'true'
+      # All that leaves this job. Ignored files stay behind.
+      - name: Hand over the agent's edits
+        if: steps.spec.outputs.changed == 'true'
+        env:
+          GIT_CONFIG_GLOBAL: /dev/null
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/agent-out"
+          mkdir -p "$out"
+          git add -A
+          git diff --cached --binary --no-renames > "$out/agent.patch"
+          git diff --cached --stat
+          cp "$RUNNER_TEMP/openapi.live.json" "$out/"
+          if [ -f "$RUNNER_TEMP/agent-notes.md" ]; then cp "$RUNNER_TEMP/agent-notes.md" "$out/"; fi
+
+      - name: Upload the agent's edits
+        if: steps.spec.outputs.changed == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: api-sync-agent
+          path: ${{ runner.temp }}/agent-out/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### API sync: propose"
+            echo "Spec: $SPEC_URL (hash ${{ steps.spec.outputs.hash }})"
+            if [ "${{ steps.spec.outputs.changed }}" = "true" ]; then
+              echo "Spec changed (${{ steps.spec.outputs.mode }})."
+              echo "Agent pass: ${{ steps.ai.outputs.enabled == 'true' && steps.agent.outcome || 'skipped (no CURSOR_API_KEY)' }}"
+            elif [ "${{ steps.spec.outputs.changed }}" = "false" ]; then
+              echo "Nothing to do: the snapshot or the open sync PR already matches the live spec."
+            else
+              echo "Spec fetch or validation failed; nothing synced."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Runs agent-written code, so it must never get a secret or a write token.
+  check:
+    needs: propose
+    if: needs.propose.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout the commit the agent worked on
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.propose.outputs.base }}
+          persist-credentials: false
+
+      # No npm cache: agent-written code could change what later runs restore.
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Install dependencies
         env:
           SKIP_INSTALL_SIMPLE_GIT_HOOKS: '1'
           HUSKY: '0'
-        run: |
-          # Ignored files never reach the patch, but the checks could read them.
-          git clean -ffdXq
-          npm ci
+        run: npm ci
 
-      # After the agent, so it could compare the previous snapshot with the live spec.
-      - name: Write the new snapshot
-        if: steps.spec.outputs.changed == 'true'
+      - name: Download the agent's edits
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: api-sync-agent
+          path: ${{ runner.temp }}/agent-out
+
+      - name: Apply the edits and write the snapshot
         run: |
+          set -euo pipefail
+          in="$RUNNER_TEMP/agent-out"
+          # Empty when the agent did not run or changed nothing.
+          if [ -s "$in/agent.patch" ]; then git apply --index --binary "$in/agent.patch"; fi
           mkdir -p "$(dirname "$SNAPSHOT")"
-          cp "$RUNNER_TEMP/openapi.live.json" "$SNAPSHOT"
+          cp "$in/openapi.live.json" "$SNAPSHOT"
           git status --short
 
-      # Results go in the PR body; a failure here does not stop the PR. This
-      # is the first step that runs agent-written code. The job holds no write
-      # token, and no step from here on has the Cursor key.
+      # Results go in the PR body; a failure here does not stop the PR.
       - name: Run the repo checks
         id: checks
-        if: steps.spec.outputs.changed == 'true'
         run: |
           report="$RUNNER_TEMP/checks.md"
           : > "$report"
@@ -374,18 +446,17 @@ jobs:
           echo "ok=$ok" >> "$GITHUB_OUTPUT"
 
       - name: Build the patch and PR body
-        if: steps.spec.outputs.changed == 'true'
         env:
-          AI_ENABLED: ${{ steps.ai.outputs.enabled }}
-          MODE: ${{ steps.spec.outputs.mode }}
-          HASH: ${{ steps.spec.outputs.hash }}
+          AI_ENABLED: ${{ needs.propose.outputs.ai_enabled }}
+          MODE: ${{ needs.propose.outputs.mode }}
+          HASH: ${{ needs.propose.outputs.hash }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/api-sync-out"
           mkdir -p "$out"
           # Only the allowed paths go in the patch (new files included).
           git add -A -- $ALLOWED_PATHS
-          git diff --cached --binary > "$out/api-sync.patch"
+          git diff --cached --binary --no-renames > "$out/api-sync.patch"
           git diff --cached --stat
           if [ ! -s "$out/api-sync.patch" ]; then
             echo "::error::The spec changed but the patch is empty."
@@ -393,8 +464,8 @@ jobs:
           fi
           if [ "$AI_ENABLED" != "true" ]; then
             notes="The agent did not run: the \`CURSOR_API_KEY\` secret is not set. Update the tools by hand if the checks below fail."
-          elif [ -s "$RUNNER_TEMP/agent-notes.md" ]; then
-            notes="$(cat "$RUNNER_TEMP/agent-notes.md")"
+          elif [ -s "$RUNNER_TEMP/agent-out/agent-notes.md" ]; then
+            notes="$(cat "$RUNNER_TEMP/agent-out/agent-notes.md")"
           else
             notes="The agent's tool pass failed before writing a summary (see the workflow run). Check the tools by hand."
           fi
@@ -422,7 +493,6 @@ jobs:
           } > "$out/pr-body.md"
 
       - name: Upload the patch and PR body
-        if: steps.spec.outputs.changed == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: api-sync
@@ -433,23 +503,10 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          {
-            echo "### API sync: propose"
-            echo "Spec: $SPEC_URL (hash ${{ steps.spec.outputs.hash }})"
-            if [ "${{ steps.spec.outputs.changed }}" = "true" ]; then
-              echo "Spec changed (${{ steps.spec.outputs.mode }}); patch uploaded for the open-pr job."
-              echo "Agent tool pass: ${{ steps.ai.outputs.enabled == 'true' && steps.agent.outcome || 'skipped (no CURSOR_API_KEY)' }}"
-              echo "Repo checks: ${{ steps.checks.outputs.ok == 'true' && 'ok' || 'need attention' }}"
-            elif [ "${{ steps.spec.outputs.changed }}" = "false" ]; then
-              echo "Nothing to do: the snapshot or the open sync PR already matches the live spec."
-            else
-              echo "Spec fetch or validation failed; nothing synced."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+          echo "### API sync: repo checks ${{ steps.checks.outputs.ok == 'true' && 'ok' || 'need attention' }}" >> "$GITHUB_STEP_SUMMARY"
 
   open-pr:
-    needs: propose
-    if: needs.propose.outputs.changed == 'true'
+    needs: [propose, check]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -473,7 +530,8 @@ jobs:
           set -euo pipefail
           patch="$RUNNER_TEMP/api-sync/api-sync.patch"
           git apply --index --binary "$patch"
-          touched="$(git diff --cached --name-only)"
+          # --no-renames: a rename would hide the path it deletes.
+          touched="$(git diff --cached --name-only --no-renames)"
           echo "$touched"
           bad="$(printf '%s\n' "$touched" | grep -vE "$ALLOWED_RE" || true)"
           if [ -n "$bad" ]; then
