@@ -7,7 +7,8 @@ The workflow's message tells you whether this is a bootstrap run.
 ## What changed
 
 - **Live spec:** `api-sync/openapi.live.json`, the canonical (`jq -S .`) copy of the live spec. This is the source of truth. (The workflow deletes it after you finish.)
-- **Previous snapshot:** `api-sync/openapi.snapshot.json`. Compare it with the live spec (for example `jq` on both, or `git diff --no-index` between them) to see which operations, parameters, request bodies and responses were added, removed or changed.
+- **Previous snapshot:** `api-sync/openapi.snapshot.json`. The diff from it to the live spec is `api-sync/openapi.diff`. Use it to see which operations, parameters, request bodies and responses were added, removed or changed.
+- **Coverage report:** `api-sync/coverage.txt`, what `npm run check:api-coverage` says about today's tool table against the live spec (one tool per operation, names per the rule). Fix everything it lists.
 - **Bootstrap run** (the message says "bootstrap", and there is no previous snapshot): audit the whole tool table against the whole live spec. Today's tools were written by hand, so expect drift in parameters, descriptions of fields and response shapes, and possibly in the set of tools.
 
 An operation is every `paths.<path>.<method>` in the spec (ignore path-level `parameters`). Tool paths in `src/tools/index.ts` are relative to `/api/v1`, so the operation `GET /api/v1/syncs/{id}` is the tool with `method: "GET"` and `path: "/syncs/{id}"`.
@@ -38,8 +39,5 @@ Do not edit:
 - Describe only what the spec says. Never invent endpoints, tools, parameters, fields or limits. If the spec is ambiguous or looks wrong (for example an operation without an `operationId`, or a response with no schema), make the conservative change and flag it in your summary.
 - If the spec change doesn't affect any tool (for example only `info`, examples or prose changed), change nothing.
 - Don't commit, push, create branches or open pull requests.
-- When you're done, run these and fix anything they report in the files you're allowed to edit:
-  - `npm run check:api-coverage -- --spec api-sync/openapi.live.json` (checks the tool table against the live spec: one tool per operation, names per the rule);
-  - `npm run typecheck`;
-  - `npm test`.
+- You have no shell: you can only read files and edit the ones listed above. The workflow runs the coverage check, typecheck and tests after you finish and puts the results in the pull request, so before you end, re-read your edits against the spec, the types they use and the assertions in the tests you may edit.
 - End your last message with a line that starts `Summary:`, followed by a short plain-text summary: which tools you added, removed or changed and why, which schemas changed, and anything a human should check (including out-of-date files you were not allowed to edit). The workflow puts it in the pull request.
