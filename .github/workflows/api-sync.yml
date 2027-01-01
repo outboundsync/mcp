@@ -228,32 +228,35 @@ jobs:
                 "Read(/proc/**)",
                 "Read(/home/runner/.config/**)",
                 "Read(/home/runner/.cursor/**)",
-                "Read(.env*)",
+                "Read(**/.env*)",
                 "Write(/home/runner/work/_temp/**)",
-                "Write(.git/**)",
-                "Write(.github/**)",
-                "Write(.cursor/**)",
-                "Write(.cursor-plugin/**)",
-                "Write(api-sync/**)",
-                "Write(scripts/**)",
-                "Write(package.json)",
-                "Write(package-lock.json)",
-                "Write(server.json)",
-                "Write(CHANGELOG.md)",
-                "Write(AGENTS.md)",
-                "Write(Dockerfile)",
-                "Write(fly.toml)",
-                "Write(src/create-mcp-server.ts)"
+                "Write(./.git/**)",
+                "Write(./.github/**)",
+                "Write(./.cursor/**)",
+                "Write(./.cursor-plugin/**)",
+                "Write(./api-sync/**)",
+                "Write(./scripts/**)",
+                "Write(./package.json)",
+                "Write(./package-lock.json)",
+                "Write(./server.json)",
+                "Write(./CHANGELOG.md)",
+                "Write(./AGENTS.md)",
+                "Write(./Dockerfile)",
+                "Write(./fly.toml)",
+                "Write(./src/create-mcp-server.ts)"
               ]
             }
           }
           JSON
+          # The CLI ignores relative deny rules, so make them absolute.
+          sed -i "s#(\./#($GITHUB_WORKSPACE/#" .cursor/cli.json
           # With these gone, any ignored file left afterwards was written by the
           # agent, and the leak check reads it. This job doesn't need them again.
           rm -rf node_modules dist
           # Git config can name programs to run, and git runs while a later step
-          # holds the key. So .git is read-only while the agent works.
-          chmod -R a-w .git
+          # holds the key. So .git is read-only while the agent works, and so are
+          # its own permissions in .cursor.
+          chmod -R a-w .git .cursor
 
       # The agent runs with CURSOR_API_KEY in its env. This step also extracts
       # the agent's "Summary:" for the PR.
@@ -299,11 +302,12 @@ jobs:
           exit "$status"
 
       - name: Keep only the agent's tool edits
-        if: steps.ai.outputs.enabled == 'true'
+        if: steps.spec.outputs.changed == 'true'
         env:
           GIT_CONFIG_GLOBAL: /dev/null
         run: |
           chmod -R u+w .git
+          if [ -d .cursor ]; then chmod -R u+w .cursor; fi
           rm -f .cursor/cli.json "$LIVE_COPY" "$SPEC_DIFF" "$COVERAGE"
           rmdir .cursor 2>/dev/null || true
           # Anything the agent touched outside the tool paths is put back.
@@ -312,7 +316,7 @@ jobs:
             if [[ "$f" =~ $ALLOWED_RE ]] && [ ! -L "$f" ]; then continue; fi
             echo "::warning title=Agent edit reverted::Outside the files it may change, or not a regular file: $(printf '%q' "$f")"
             if git ls-files --error-unmatch -- "$f" > /dev/null 2>&1; then git checkout -- "$f"; else rm -f -- "$f"; fi
-          done < <(git status --porcelain -z --untracked-files=all)
+          done < <(git status --porcelain -z --no-renames --untracked-files=all)
           git status --short
 
       # Fails the run, so nothing is uploaded, if the key (plain, reversed, hex or
